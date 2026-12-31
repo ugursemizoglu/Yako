@@ -64,7 +64,7 @@ class TalkController extends ChangeNotifier {
   String? notice;
   Feeling feeling = Feeling.calm;
 
-  /// Uzun sessizlikten sonra uyuyor; "Hey Yako" veya düğme uyandırır.
+  /// Uzun sessizlikten sonra veya "dinlen" denince uyuyor; "Hey Yako" veya düğme uyandırır.
   bool resting = false;
 
   /// Yako'nun sesi şu an çalıyor mu?
@@ -118,6 +118,7 @@ class TalkController extends ChangeNotifier {
         final text = await _listen(session);
         if (text == null) return;
         await _answer(provider, text, session);
+        if (resting) return;
       }
     } on ChatException catch (e) {
       if (session == _session) notice = e.message;
@@ -294,6 +295,7 @@ class TalkController extends ChangeNotifier {
         plan.after == null ? await run() : await _hold(run);
       }
       if (plan.after case final text?) await _say(text, session);
+      if (plan.rest && session == _session) resting = true;
       return plan.result;
     } on TaskException catch (e) {
       await _say(e.message, session);

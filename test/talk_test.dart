@@ -413,6 +413,21 @@ void main() {
       expect(talk.phase, TalkPhase.idle);
     });
 
+    test('dinlen deyince uyur, seslenince uyanır', () async {
+      phone.unlocks = false;
+      ask('dinlen', {});
+      await talk.start();
+      expect(voice.spoken.single, contains('dinleniyorum'));
+      expect(talk.resting, isTrue);
+      expect(talk.phase, TalkPhase.idle);
+      expect(voice.listens, 1);
+
+      unawaited(talk.start());
+      await pumpEventQueue();
+      expect(talk.resting, isFalse);
+      expect(talk.phase, TalkPhase.listening);
+    });
+
     test('kapat kilitliyken de çalışır', () async {
       phone.unlocks = false;
       ask('kapat', {});

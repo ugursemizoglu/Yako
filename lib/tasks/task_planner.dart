@@ -11,6 +11,7 @@ class TaskPlan {
     this.before,
     this.run,
     this.after,
+    this.rest = false,
     required this.result,
   });
 
@@ -27,6 +28,9 @@ class TaskPlan {
   final String? before;
   final Future<void> Function()? run;
   final String? after;
+
+  /// İş bitince Yako uyur, yalnızca "Hey Yako" bekler.
+  final bool rest;
 
   /// Yapay zekaya bildirilen sonuç.
   final String result;
@@ -190,11 +194,19 @@ class TaskPlanner {
           '"kapat", "YouTube\'u kapat" veya "müziği durdur" deyince çağır.',
       {'type': 'object', 'properties': <String, dynamic>{}},
     ),
+    ToolSpec(
+      'dinlen',
+      'Yako dinlemeyi bırakır ve çağrılana kadar uyur. Kullanıcı Yako\'ya '
+          '"dinlen", "kendini dinlenmeye al", "uyu", "sus artık" veya '
+          '"görüşürüz" deyince çağır. Kullanıcının kendi dinlenmesi veya uykusu '
+          'için çağırma.',
+      {'type': 'object', 'properties': <String, dynamic>{}},
+    ),
   ];
 
-  /// Hatırlatma kurmak ve kapatmak dışındaki işler kilitli telefonda yapılmaz.
+  /// Bunların dışındaki işler kilitli telefonda yapılmaz.
   bool needsUnlock(ToolCall call) =>
-      !const {'hatirlatma_kur', 'kapat'}.contains(call.name);
+      !const {'hatirlatma_kur', 'kapat', 'dinlen'}.contains(call.name);
 
   Future<TaskPlan> plan(ToolCall call) {
     final args = _Args(call.args);
@@ -213,6 +225,13 @@ class TaskPlanner {
           before: 'Kapatıyorum.',
           run: phone.close,
           result: 'Medya durduruldu, ana ekrana dönüldü',
+        ),
+      ),
+      'dinlen' => Future.value(
+        const TaskPlan(
+          after: 'Tamam, dinleniyorum. Lazım olursam seslen.',
+          rest: true,
+          result: 'Yako dinlenmeye geçti',
         ),
       ),
       _ => throw const TaskException('Bunu henüz yapamıyorum.'),
