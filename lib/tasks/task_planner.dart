@@ -184,10 +184,17 @@ class TaskPlanner {
       },
       'required': ['ad'],
     }),
+    ToolSpec(
+      'kapat',
+      'Çalan müziği veya videoyu durdurur ve ana ekrana döner. Kullanıcı '
+          '"kapat", "YouTube\'u kapat" veya "müziği durdur" deyince çağır.',
+      {'type': 'object', 'properties': <String, dynamic>{}},
+    ),
   ];
 
-  /// Hatırlatma kurmak dışındaki işler kilitli telefonda yapılmaz.
-  bool needsUnlock(ToolCall call) => call.name != 'hatirlatma_kur';
+  /// Hatırlatma kurmak ve kapatmak dışındaki işler kilitli telefonda yapılmaz.
+  bool needsUnlock(ToolCall call) =>
+      !const {'hatirlatma_kur', 'kapat'}.contains(call.name);
 
   Future<TaskPlan> plan(ToolCall call) {
     final args = _Args(call.args);
@@ -201,6 +208,13 @@ class TaskPlanner {
       'mesaj_yaz' => _message(args),
       'yol_tarifi' => _directions(args),
       'uygulama_ac' => _open(args),
+      'kapat' => Future.value(
+        TaskPlan(
+          before: 'Kapatıyorum.',
+          run: phone.close,
+          result: 'Medya durduruldu, ana ekrana dönüldü',
+        ),
+      ),
       _ => throw const TaskException('Bunu henüz yapamıyorum.'),
     };
   }

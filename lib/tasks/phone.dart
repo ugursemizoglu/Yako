@@ -54,6 +54,9 @@ abstract interface class PhoneActions {
   /// Navigasyonu dokunmadan başlatır. [mode]: driving, walking, bicycling.
   Future<void> navigate(String place, String mode, {bool avoidTolls = false});
   Future<void> open(String package);
+
+  /// Çalan medyayı durdurur ve ana ekrana döner.
+  Future<void> close();
   Future<void> remind(DateTime at, String text);
   Future<List<Reminder>> reminders();
   Future<void> forget(int id);
@@ -135,6 +138,8 @@ class AndroidPhone implements PhoneActions {
       });
   @override
   Future<void> open(String package) => _call<void>('open', package);
+  @override
+  Future<void> close() => _call<void>('close');
   @override
   Future<void> remind(DateTime at, String text) =>
       _call<void>('remind', {'at': at.millisecondsSinceEpoch, 'text': text});

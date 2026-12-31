@@ -413,6 +413,15 @@ void main() {
       expect(talk.phase, TalkPhase.idle);
     });
 
+    test('kapat kilitliyken de çalışır', () async {
+      phone.unlocks = false;
+      ask('kapat', {});
+      unawaited(talk.start());
+      await pumpEventQueue();
+      expect(voice.spoken, ['Kapatıyorum.']);
+      expect(phone.done, ['kapat']);
+    });
+
     test('kilit açılmazsa yapılmaz', () async {
       phone.unlocks = false;
       ask('uygulama_ac', {'ad': 'YouTube'});

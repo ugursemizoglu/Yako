@@ -6,6 +6,7 @@ import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
@@ -13,6 +14,7 @@ import android.provider.CalendarContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Telephony
 import android.telecom.TelecomManager
+import android.view.KeyEvent
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -103,6 +105,13 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     "com.google.android.apps.maps",
                 )
             }
+            "close" -> {
+                stopMedia()
+                start(
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
             "open" -> start(
                 activity.packageManager.getLaunchIntentForPackage(call.arguments as String)
                     ?: throw ActivityNotFoundException(),
@@ -125,6 +134,24 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
     private fun tel(number: String) = Uri.fromParts("tel", number, null)
 
     private fun start(intent: Intent) = activity.startActivity(intent)
+
+    /**
+     * Çalan müziği veya videoyu durdurur: önce kulaklıktaki duraklat tuşu gibi,
+     * onu dinlemeyen uygulamalar için de ses önceliğini kalıcı olarak alarak.
+     */
+    private fun stopMedia() {
+        val audio = activity.getSystemService(AudioManager::class.java)
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            audio.dispatchMediaKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_MEDIA_PAUSE))
+        }
+        val listener = AudioManager.OnAudioFocusChangeListener {}
+        @Suppress("DEPRECATION")
+        audio.requestAudioFocus(
+            listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN,
+        )
+        @Suppress("DEPRECATION")
+        audio.abandonAudioFocus(listener)
+    }
 
     /** Bağlantıyı sırayla verilen uygulamalarda dener; null, herhangi biri demektir. */
     private fun startIn(uri: Uri, vararg packages: String?) {
