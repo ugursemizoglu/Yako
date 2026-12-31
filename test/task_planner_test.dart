@@ -123,8 +123,41 @@ void main() {
     await run('uygulama_ac', {'ad': 'google'});
     await run('uygulama_ac', {'ad': 'haritalar'});
     await run('yol_tarifi', {'yer': 'Kadıköy', 'ulasim': 'yürüyüş'});
-    expect(phone.done, ['aç yt', 'aç g', 'aç maps', 'yol Kadıköy walking']);
+    expect(phone.done, ['aç yt', 'aç g', 'aç maps', 'git Kadıköy walking']);
     expect(run('uygulama_ac', {'ad': 'Netflix'}), failsWith('bulamadım'));
+  });
+
+  test('navigasyon: söylenen yol sorulmaz, söylenmeyen sorulur', () async {
+    await run('yol_tarifi', {'yer': 'Bursa', 'yol': 'ücretsiz'});
+    await run('yol_tarifi', {'yer': 'Bursa', 'yol': 'ücretli'});
+    await run('yol_tarifi', {'yer': 'Bursa', 'ulasim': 'toplu taşıma'});
+    expect(phone.done, [
+      'git Bursa driving ücretsiz',
+      'git Bursa driving',
+      'yol Bursa transit',
+    ]);
+    final plan = await planner.plan(
+      const ToolCall('yol_tarifi', {'yer': 'Bursa'}),
+    );
+    expect(plan.choice, isNotNull);
+    expect(plan.run, isNull);
+  });
+
+  test('ücretli/ücretsiz cevabı', () {
+    for (final (text, answer) in [
+      ('ücretli', Answer.yes),
+      ('Paralı yoldan git', Answer.yes),
+      ('fark etmez', Answer.yes),
+      ('ücretsiz olmasın', Answer.yes),
+      ('Ücretsiz', Answer.no),
+      ('ücretsizden', Answer.no),
+      ('ücretli olmasın', Answer.no),
+      ('vazgeçtim', Answer.cancel),
+      ('ücretli mi ücretsiz mi', null),
+      ('hava nasıl', null),
+    ]) {
+      expect(parseToll(text), answer, reason: text);
+    }
   });
 
   test('onay sözleri; şüphede hayır', () {

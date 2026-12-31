@@ -5,6 +5,7 @@ import 'turkish.dart';
 /// Yapılmaya hazır bir iş ve Yako'nun bu sırada söyleyecekleri.
 class TaskPlan {
   const TaskPlan({
+    this.choice,
     this.confirm,
     this.detail,
     this.before,
@@ -12,6 +13,9 @@ class TaskPlan {
     this.after,
     required this.result,
   });
+
+  /// Doluysa önce bu sorulur, iş cevaba göre yeniden planlanır.
+  final TaskChoice? choice;
 
   /// Doluysa iş yalnızca kullanıcı bu soruya evet derse yapılır.
   final String? confirm;
@@ -26,6 +30,27 @@ class TaskPlan {
 
   /// Yapay zekaya bildirilen sonuç.
   final String result;
+}
+
+/// İki seçenekli soru.
+class TaskChoice {
+  const TaskChoice({
+    required this.question,
+    required this.no,
+    required this.yes,
+    required this.parse,
+    required this.then,
+  });
+
+  final String question;
+
+  /// Düğme yazıları.
+  final String no;
+  final String yes;
+
+  /// Anlaşılmayan cevapta null; vazgeçilirse [Answer.cancel].
+  final Answer? Function(String text) parse;
+  final TaskPlan Function(bool yes) then;
 }
 
 /// Yapay zekanın istediği işi denetler ve [TaskPlan]'a çevirir.
@@ -133,10 +158,18 @@ class TaskPlanner {
       },
       'required': ['kisi', 'metin'],
     }),
-    ToolSpec('yol_tarifi', 'Haritalarda bir yere yol tarifi açar.', {
+    ToolSpec('yol_tarifi', 'Haritalarda bir yere navigasyonu başlatır.', {
       'type': 'object',
       'properties': {
-        'yer': {'type': 'string'},
+        'yer': {
+          'type': 'string',
+          'description': 'Yerin adı veya adresi, eksiz (örnek "Kadıköy")',
+        },
+        'yol': {
+          'type': 'string',
+          'enum': ['ücretli', 'ücretsiz'],
+          'description': 'Söylenmediyse boş bırak, uygulama sorar',
+        },
         'ulasim': {
           'type': 'string',
           'enum': ['araba', 'yürüyüş', 'toplu taşıma', 'bisiklet'],
@@ -354,11 +387,44 @@ class TaskPlanner {
       'bisiklet' => 'bicycling',
       _ => 'driving',
     };
-    return TaskPlan(
-      before: '$place için yol tarifini açıyorum.',
-      run: () => phone.directions(place, mode),
-      result: 'Yol tarifi açıldı: $place',
+    if (mode == 'transit') {
+      // Google Haritalar toplu taşımada navigasyonu dışarıdan başlattırmıyor.
+      return TaskPlan(
+        before: '$place için yol tarifini açıyorum.',
+        run: () => phone.directions(place, mode),
+        result: 'Yol tarifi açıldı: $place',
+      );
+    }
+    if (mode != 'driving') {
+      return TaskPlan(
+        before: '$place için navigasyonu başlatıyorum.',
+        run: () => phone.navigate(place, mode),
+        result: 'Navigasyon başlatıldı: $place',
+      );
+    }
+    TaskPlan drive(bool toll) => TaskPlan(
+      before:
+          '$place için ${toll ? 'ücretli yollar açık' : 'ücretsiz yoldan'} '
+          'navigasyonu başlatıyorum.',
+      run: () => phone.navigate(place, mode, avoidTolls: !toll),
+      result:
+          'Navigasyon başlatıldı: $place, '
+          'ücretli yollar ${toll ? 'serbest' : 'hariç'}',
     );
+    return switch (args.text('yol')) {
+      'ücretli' => drive(true),
+      'ücretsiz' => drive(false),
+      _ => TaskPlan(
+        choice: TaskChoice(
+          question: '$place için ücretli yoldan mı, ücretsizden mi?',
+          no: 'Ücretsiz',
+          yes: 'Ücretli',
+          parse: parseToll,
+          then: drive,
+        ),
+        result: 'Yol seçilmedi',
+      ),
+    };
   }
 
   Future<TaskPlan> _open(_Args args) async {

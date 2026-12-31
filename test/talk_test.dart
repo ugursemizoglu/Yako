@@ -371,6 +371,24 @@ void main() {
       });
     }
 
+    for (final (answer, done) in [
+      ('ücretsiz', 'git Bursa driving ücretsiz'),
+      ('ücretli', 'git Bursa driving'),
+      ('vazgeç', null),
+    ]) {
+      test('navigasyon sorusuna $answer', () async {
+        ask('yol_tarifi', {'yer': 'Bursa'});
+        voice.script.addAll(['şey', answer]);
+        unawaited(talk.start());
+        await pumpEventQueue(times: 100);
+        expect(voice.spoken.take(2), [
+          'Bursa için ücretli yoldan mı, ücretsizden mi?',
+          'Ücretli mi, ücretsiz mi?',
+        ]);
+        expect(phone.done, [?done]);
+      });
+    }
+
     test('düğmeyle onay', () async {
       for (final yes in [true, false]) {
         ask('ara', {'kisi': 'Anne'});

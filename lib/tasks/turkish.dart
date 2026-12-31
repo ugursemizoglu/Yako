@@ -102,6 +102,31 @@ bool? parseConsent(String text) {
   return words.any(yes.contains) ? true : null;
 }
 
+/// Sorulan bir soruya verilen cevap.
+enum Answer { yes, no, cancel }
+
+/// "Ücretli mi, ücretsiz mi?" sorusunda ücretli [Answer.yes], ücretsiz
+/// [Answer.no] demektir; anlaşılmazsa null.
+Answer? parseToll(String text) {
+  final folded = fold(text);
+  final words = folded.split(' ');
+  bool any(List<String> starts) =>
+      words.any((w) => starts.any((s) => w.startsWith(s)));
+
+  if (any(['vazgec', 'iptal', 'bosver', 'gitmiyor'])) {
+    return Answer.cancel;
+  }
+  // Fark etmiyorsa haritanın en hızlı bulduğu yol; o da ücretli olabilir.
+  if (folded.contains('fark etme') || any(['farketme', 'hizli', 'cabuk'])) {
+    return Answer.yes;
+  }
+  final free = any(['ucretsiz', 'parasiz', 'bedava']);
+  final paid = any(['ucretli', 'parali']);
+  if (free == paid) return null;
+  final not = any(['olmasin', 'degil', 'istemi', 'girme']);
+  return (not ? free : paid) ? Answer.yes : Answer.no;
+}
+
 /// WhatsApp'ın istediği ülke kodlu numara: "0532 123 45 67" -> "905321234567".
 String internationalNumber(String number) {
   final digits = number.replaceAll(RegExp(r'\D'), '');

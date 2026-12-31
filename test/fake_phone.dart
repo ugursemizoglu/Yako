@@ -54,6 +54,9 @@ class FakePhone implements PhoneActions {
   @override
   Future<void> directions(String place, String mode) => _do('yol $place $mode');
   @override
+  Future<void> navigate(String place, String mode, {bool avoidTolls = false}) =>
+      _do('git $place $mode${avoidTolls ? ' ücretsiz' : ''}');
+  @override
   Future<void> open(String package) => _do('aç $package');
   @override
   Future<void> remind(DateTime at, String text) => _do('hatırlat $at $text');

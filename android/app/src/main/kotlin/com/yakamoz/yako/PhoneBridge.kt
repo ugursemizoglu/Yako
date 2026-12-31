@@ -85,6 +85,19 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     .appendQueryParameter("travelmode", call.argument("mode")).build()
                 startIn(uri, "com.google.android.apps.maps", null)
             }
+            "navigate" -> {
+                val mode = when (call.argument<String>("mode")) {
+                    "walking" -> "w"
+                    "bicycling" -> "b"
+                    else -> "d"
+                }
+                val avoid = if (call.argument<Boolean>("avoidTolls") == true) "&avoid=t" else ""
+                val place = Uri.encode(call.argument<String>("place"))
+                startIn(
+                    Uri.parse("google.navigation:q=$place&mode=$mode$avoid"),
+                    "com.google.android.apps.maps",
+                )
+            }
             "open" -> start(
                 activity.packageManager.getLaunchIntentForPackage(call.arguments as String)
                     ?: throw ActivityNotFoundException(),

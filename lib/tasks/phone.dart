@@ -50,6 +50,9 @@ abstract interface class PhoneActions {
   Future<void> writeSms(String number, String text);
   Future<void> writeWhatsApp(String number, String text);
   Future<void> directions(String place, String mode);
+
+  /// Navigasyonu dokunmadan başlatır. [mode]: driving, walking, bicycling.
+  Future<void> navigate(String place, String mode, {bool avoidTolls = false});
   Future<void> open(String package);
   Future<void> remind(DateTime at, String text);
   Future<List<Reminder>> reminders();
@@ -123,6 +126,13 @@ class AndroidPhone implements PhoneActions {
   @override
   Future<void> directions(String place, String mode) =>
       _call<void>('directions', {'place': place, 'mode': mode});
+  @override
+  Future<void> navigate(String place, String mode, {bool avoidTolls = false}) =>
+      _call<void>('navigate', {
+        'place': place,
+        'mode': mode,
+        'avoidTolls': avoidTolls,
+      });
   @override
   Future<void> open(String package) => _call<void>('open', package);
   @override

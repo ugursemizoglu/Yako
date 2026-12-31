@@ -267,7 +267,21 @@ class TalkController extends ChangeNotifier {
       if (planner.needsUnlock(call) && !await _hold(planner.phone.unlock)) {
         throw const TaskException('Bunun için önce telefonun kilidini aç.');
       }
-      final plan = await planner.plan(call);
+      var plan = await planner.plan(call);
+      if (plan.choice case final choice?) {
+        final yes = await _ask(
+          plan,
+          choice.question,
+          'Ücretli mi, ücretsiz mi?',
+          choice.parse,
+          session,
+        );
+        if (yes == null) {
+          await _say('Tamam, vazgeçtim.', session);
+          return 'Kullanıcı seçmedi, yapılmadı';
+        }
+        plan = choice.then(yes);
+      }
       if (plan.confirm != null && !await _confirm(plan, session)) {
         await _say('Tamam, vazgeçtim.', session);
         return 'Kullanıcı onaylamadı, yapılmadı';
@@ -301,11 +315,29 @@ class TalkController extends ChangeNotifier {
   }
 
   /// Sesle veya düğmeyle evet denirse true.
-  Future<bool> _confirm(TaskPlan plan, int session) async {
+  Future<bool> _confirm(TaskPlan plan, int session) async =>
+      await _ask(plan, plan.confirm!, 'Evet mi, hayır mı?', (text) {
+        final consent = parseConsent(text);
+        return consent == null
+            ? null
+            : consent
+            ? Answer.yes
+            : Answer.no;
+      }, session) ??
+      false;
+
+  /// Soruyu sorar; vazgeçilirse veya cevap anlaşılmazsa null döner.
+  Future<bool?> _ask(
+    TaskPlan plan,
+    String question,
+    String again,
+    Answer? Function(String) parse,
+    int session,
+  ) async {
     final decision = _decision = Completer<bool>();
     pending = plan;
     try {
-      await _say(plan.confirm!, session, phase: TalkPhase.confirming);
+      await _say(question, session, phase: TalkPhase.confirming);
       for (var tries = 0; tries < maxConsentTries; tries++) {
         if (session != _session) return false;
         if (decision.isCompleted) return await decision.future;
@@ -319,17 +351,15 @@ class TalkController extends ChangeNotifier {
         }
         if (session != _session) return false;
         if (decision.isCompleted) return await decision.future;
-        final consent = parseConsent(answer ?? '');
-        if (consent != null) return consent;
+        final parsed = parse(answer ?? '');
+        if (parsed != null) {
+          return parsed == Answer.cancel ? null : parsed == Answer.yes;
+        }
         if (tries < maxConsentTries - 1) {
-          await _say(
-            'Evet mi, hayır mı?',
-            session,
-            phase: TalkPhase.confirming,
-          );
+          await _say(again, session, phase: TalkPhase.confirming);
         }
       }
-      return decision.isCompleted && await decision.future;
+      return decision.isCompleted ? await decision.future : null;
     } finally {
       _decision = null;
       if (session == _session) pending = null;
