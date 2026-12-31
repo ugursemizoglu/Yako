@@ -12,6 +12,7 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Telephony
+import android.telecom.TelecomManager
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -67,8 +68,12 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, call.long("start"))
                     .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, call.long("end")),
             )
-            "call" -> start(Intent(Intent.ACTION_CALL, tel(call.arguments as String)))
-            "dial" -> start(Intent(Intent.ACTION_DIAL, tel(call.arguments as String)))
+            // Başka arama uygulamaları da kuruluyken "hangisiyle" penceresi çıkmasın.
+            "call" -> telecom.placeCall(tel(call.arguments as String), null)
+            "dial" -> start(
+                Intent(Intent.ACTION_DIAL, tel(call.arguments as String))
+                    .setPackage(telecom.defaultDialerPackage),
+            )
             "sms" -> start(
                 Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", call.argument("number"), null))
                     .putExtra("sms_body", call.argument<String>("text"))
@@ -111,6 +116,8 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
         return null
     }
+
+    private val telecom get() = activity.getSystemService(TelecomManager::class.java)
 
     // Küçük sayılar Dart'tan Int olarak gelebilir.
     private fun MethodCall.long(name: String) = argument<Number>(name)!!.toLong()
