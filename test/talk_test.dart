@@ -117,6 +117,8 @@ class FakeWake implements Wake {
   @override
   Future<WakeStatus> disable() async => now = const WakeStatus(mic: true);
   @override
+  Future<void> openAssistant() async => now = const WakeStatus(assistant: true);
+  @override
   Future<void> openPermission() async =>
       now = const WakeStatus(enabled: true, mic: true, canOpen: true);
 }
@@ -572,6 +574,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('İzin ekranını aç'), findsNothing);
     expect(isOn(tester), isTrue);
+  });
+
+  testWidgets('asistan seçilince yan tuş hazır görünür', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: WakeSection(wake: FakeWake())),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Asistan ayarını aç'));
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Hazır'), findsOneWidget);
+    expect(find.text('Asistan ayarını aç'), findsNothing);
   });
 
   testWidgets('mikrofon izni verilmezse Hey Yako kapalı kalır', (tester) async {

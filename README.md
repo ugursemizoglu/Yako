@@ -33,7 +33,7 @@ her dediğini de onaylamaz. 😏
 | | |
 |---|---|
 | 🎙️ **Düğmesiz sohbet** | Uygulama açıkken konuş, yeter. 30 saniye susarsan veya "dinlen" dersen uykuya dalar. |
-| 👋 **"Hey Yako"** | Uygulama arkadayken veya ekran kilitliyken de uyanır. Bu söz telefonun içinde, internetsiz tanınır. Telefondan yüksek sesle video çalarken duyamayabilir. |
+| 👋 **"Hey Yako"** | Uygulama arkadayken veya ekran kilitliyken de uyanır. Bu söz telefonun içinde, internetsiz tanınır. Telefondan yüksek sesle video çalarken duyamayabilir; o zaman yan tuş veya bildirimdeki "Konuş" var. |
 | 🐟 **Canlı karakter** | 8 hal, göz kırpma ve sesle birlikte oynayan ağız. |
 | 🧭 **Navigasyon** | "Ücretli yoldan mı, ücretsizden mi?" diye sorar, dokunmadan başlatır. |
 | 📞 **Arama** | Kişiyi rehberde bulur, onayını alır, arar. |
@@ -95,6 +95,7 @@ Hepsi kodla çizilir, resim dosyası kullanılmaz: [`yako_painter.dart`](lib/cha
    Gemini anahtarı al.
 5. Yako'da **Ayarlar ⚙️** ekranını aç, anahtarı yapıştır, **Kaydet**'e bas.
 6. İstersen aynı ekrandan **"Hey Yako" deyince açıl** seçeneğini aç ve istenen izni ver.
+7. Yan tuşa basılı tutunca açılsın istersen yine Ayarlar'dan **Asistan ayarını aç**'a bas ve Yako'yu seç.
 
 > [!TIP]
 > Ses gelmiyorsa telefonun "Metin okuma" ayarlarından Türkçe sesi indir.

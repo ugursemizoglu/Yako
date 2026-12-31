@@ -2,6 +2,8 @@ package com.yakamoz.yako
 
 import android.Manifest
 import android.app.Activity
+import android.app.role.RoleManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -43,6 +45,14 @@ class WakeBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 )
                 result.success(null)
             }
+            "openAssistant" -> {
+                try {
+                    activity.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+                } catch (e: ActivityNotFoundException) {
+                    activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
     }
@@ -76,7 +86,11 @@ class WakeBridge(private val activity: Activity, messenger: BinaryMessenger) :
         "enabled" to WakeService.isEnabled(activity),
         "mic" to WakeService.hasMic(activity),
         "canOpen" to WakeService.canOpenItself(activity),
+        "assistant" to isAssistant(),
     )
+
+    private fun isAssistant() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+        activity.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT)
 
     private companion object {
         const val REQUEST = 4102

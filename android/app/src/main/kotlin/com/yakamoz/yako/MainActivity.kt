@@ -13,14 +13,21 @@ class MainActivity : FlutterActivity() {
     private var phone: PhoneBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        showOverLock(intent.getBooleanExtra(WakeService.EXTRA_WOKEN, false))
+        showOverLock(called(intent))
         super.onCreate(savedInstanceState)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        showOverLock(intent.getBooleanExtra(WakeService.EXTRA_WOKEN, false))
+        showOverLock(called(intent))
+        // Ekrandayken uyuyorsa uyanır; arkadan geliyorsa sohbet zaten başlar.
+        if (called(intent) && WakeService.appVisible) WakeService.onWoken?.invoke()
     }
+
+    /** "Hey Yako", bildirimdeki "Konuş" veya yan tuş (asistan) ile mi çağrıldı? */
+    private fun called(intent: Intent) =
+        intent.action == Intent.ACTION_ASSIST ||
+            intent.getBooleanExtra(WakeService.EXTRA_WOKEN, false)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -66,7 +73,7 @@ class MainActivity : FlutterActivity() {
         super.onStop()
     }
 
-    /** Yalnızca "Hey Yako" ile açıldığında ekranı yakar ve kilidin üstünde görünür. */
+    /** Yalnızca Yako çağrıldığında ekranı yakar ve kilidin üstünde görünür. */
     private fun showOverLock(show: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(show)

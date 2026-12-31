@@ -148,6 +148,13 @@ class WakeService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
+        val talk = PendingIntent.getActivity(
+            this, 1,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(EXTRA_WOKEN, true),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
         val disable = PendingIntent.getService(
             this, 0, Intent(this, WakeService::class.java).setAction(ACTION_DISABLE),
             PendingIntent.FLAG_IMMUTABLE,
@@ -158,6 +165,7 @@ class WakeService : Service() {
             .setContentText("\"Hey Yako\" deyince açılır. Ses telefondan çıkmaz.")
             .setContentIntent(open)
             .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Konuş", talk).build())
             .addAction(Notification.Action.Builder(null, "Kapat", disable).build())
             .build()
     }

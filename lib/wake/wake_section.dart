@@ -81,6 +81,23 @@ class _WakeSectionState extends State<WakeSection> {
             child: const Text('İzin ekranını aç'),
           ),
         ],
+        const SizedBox(height: 24),
+        Text('Yan tuşla açıl', style: text.titleLarge),
+        const SizedBox(height: 8),
+        if (_status.assistant)
+          const Text('Hazır. Yan tuşa basılı tutunca Yako açılır.')
+        else ...[
+          const Text(
+            'Video yüksek sesle çalarken Yako seni duyamayabilir. Yako\'yu '
+            'telefonun dijital asistanı seçersen yan tuşa basılı tutunca '
+            'açılır. Yan tuş şimdiki asistanın yerine Yako\'yu açar.',
+          ),
+          const SizedBox(height: 8),
+          FilledButton.tonal(
+            onPressed: widget.wake.openAssistant,
+            child: const Text('Asistan ayarını aç'),
+          ),
+        ],
       ],
     );
   }

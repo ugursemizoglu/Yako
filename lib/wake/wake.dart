@@ -5,6 +5,7 @@ class WakeStatus {
     this.enabled = false,
     this.mic = false,
     this.canOpen = false,
+    this.assistant = false,
   });
 
   final bool enabled;
@@ -14,6 +15,9 @@ class WakeStatus {
 
   /// "Diğer uygulamaların üzerinde göster" izni var mı?
   final bool canOpen;
+
+  /// Yako telefonun varsayılan asistanı mı (yan tuşla açılır mı)?
+  final bool assistant;
 }
 
 /// "Hey Yako" deyince uygulamanın açılması (bkz. WakeService.kt).
@@ -31,6 +35,9 @@ abstract interface class Wake {
 
   /// Uygulamanın kendini açabilmesi için gereken izin ekranını açar.
   Future<void> openPermission();
+
+  /// Varsayılan asistanın seçildiği telefon ayarını açar.
+  Future<void> openAssistant();
 }
 
 class AndroidWake implements Wake {
@@ -62,12 +69,16 @@ class AndroidWake implements Wake {
   Future<void> openPermission() =>
       _channel.invokeMethod<void>('openPermission');
 
+  @override
+  Future<void> openAssistant() => _channel.invokeMethod<void>('openAssistant');
+
   Future<WakeStatus> _status(String method) async {
     final map = await _channel.invokeMapMethod<String, bool>(method) ?? {};
     return WakeStatus(
       enabled: map['enabled'] ?? false,
       mic: map['mic'] ?? false,
       canOpen: map['canOpen'] ?? false,
+      assistant: map['assistant'] ?? false,
     );
   }
 }
