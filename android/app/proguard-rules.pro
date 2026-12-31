@@ -1,0 +1,5 @@
+# Vosk, yerel koda JNA üzerinden yansımayla ulaşır.
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class org.vosk.** { *; }
+-dontwarn java.awt.**

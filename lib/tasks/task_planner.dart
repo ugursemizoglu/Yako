@@ -1,0 +1,408 @@
+import '../ai/chat_provider.dart';
+import 'phone.dart';
+import 'turkish.dart';
+
+/// Yapılmaya hazır bir iş ve Yako'nun bu sırada söyleyecekleri.
+class TaskPlan {
+  const TaskPlan({
+    this.confirm,
+    this.detail,
+    this.before,
+    this.run,
+    this.after,
+    required this.result,
+  });
+
+  /// Doluysa iş yalnızca kullanıcı bu soruya evet derse yapılır.
+  final String? confirm;
+
+  /// Onay sorulurken ekranda gösterilen ayrıntı (numara, mesaj metni).
+  final String? detail;
+
+  /// Yako ekrandan çekilmeden önce söylenir.
+  final String? before;
+  final Future<void> Function()? run;
+  final String? after;
+
+  /// Yapay zekaya bildirilen sonuç.
+  final String result;
+}
+
+/// Yapay zekanın istediği işi denetler ve [TaskPlan]'a çevirir.
+class TaskPlanner {
+  TaskPlanner(this.phone, {this.now = DateTime.now});
+
+  final PhoneActions phone;
+  final DateTime Function() now;
+
+  static const _emergency = {'112', '110', '155', '156', '177'};
+
+  static const specs = [
+    ToolSpec(
+      'alarm_kur',
+      'Telefonun saat uygulamasında alarm kurar. Alarm bir sonraki o saatte '
+          'çalar; yarından sonraki tek bir gün için hatirlatma_kur kullan.',
+      {
+        'type': 'object',
+        'properties': {
+          'saat': {'type': 'integer', 'description': '0-23'},
+          'dakika': {'type': 'integer', 'description': '0-59'},
+          'not': {'type': 'string', 'description': 'Alarmın adı'},
+          'gunler': {
+            'type': 'array',
+            'description': 'Yalnızca her hafta yinelenecekse',
+            'items': {'type': 'string', 'enum': weekdays},
+          },
+        },
+        'required': ['saat', 'dakika'],
+      },
+    ),
+    ToolSpec(
+      'hatirlatma_kur',
+      'Verilen zamanda bildirim gösterir. "10 dakika sonra" gibi süreleri '
+          'şu anki saatten hesapla.',
+      {
+        'type': 'object',
+        'properties': {
+          'metin': {'type': 'string', 'description': 'Hatırlatılacak şey'},
+          'zaman': {
+            'type': 'string',
+            'description': 'Yerel zaman, örnek 2026-05-14T18:30',
+          },
+        },
+        'required': ['metin', 'zaman'],
+      },
+    ),
+    ToolSpec('hatirlatmalari_oku', 'Bekleyen hatırlatmaları sırayla okur.', {
+      'type': 'object',
+      'properties': <String, dynamic>{},
+    }),
+    ToolSpec('hatirlatma_sil', 'Bekleyen bir hatırlatmayı siler.', {
+      'type': 'object',
+      'properties': {
+        'metin': {
+          'type': 'string',
+          'description': 'Silinecek hatırlatmanın metni veya bir kelimesi',
+        },
+      },
+      'required': ['metin'],
+    }),
+    ToolSpec(
+      'takvime_ekle',
+      'Takvimde yeni etkinlik ekranını doldurup açar; kullanıcı kaydeder.',
+      {
+        'type': 'object',
+        'properties': {
+          'baslik': {'type': 'string'},
+          'baslangic': {
+            'type': 'string',
+            'description': 'Yerel zaman, örnek 2026-05-14T18:30',
+          },
+          'bitis': {'type': 'string', 'description': 'Söylenmediyse boş bırak'},
+          'yer': {'type': 'string'},
+        },
+        'required': ['baslik', 'baslangic'],
+      },
+    ),
+    ToolSpec('ara', 'Rehberdeki bir kişiyi veya numarayı telefonla arar.', {
+      'type': 'object',
+      'properties': {
+        'kisi': {
+          'type': 'string',
+          'description': 'Rehberdeki ad (eksiz, örnek "Ayşe") veya numara',
+        },
+      },
+      'required': ['kisi'],
+    }),
+    ToolSpec('mesaj_yaz', 'Bir kişiye SMS veya WhatsApp mesajı hazırlar.', {
+      'type': 'object',
+      'properties': {
+        'kisi': {
+          'type': 'string',
+          'description': 'Rehberdeki ad (eksiz, örnek "Ayşe") veya numara',
+        },
+        'metin': {
+          'type': 'string',
+          'description': 'Kullanıcının ağzından, gönderilecek metin',
+        },
+        'uygulama': {
+          'type': 'string',
+          'enum': ['sms', 'whatsapp'],
+          'description': 'Söylenmediyse whatsapp',
+        },
+      },
+      'required': ['kisi', 'metin'],
+    }),
+    ToolSpec('yol_tarifi', 'Haritalarda bir yere yol tarifi açar.', {
+      'type': 'object',
+      'properties': {
+        'yer': {'type': 'string'},
+        'ulasim': {
+          'type': 'string',
+          'enum': ['araba', 'yürüyüş', 'toplu taşıma', 'bisiklet'],
+        },
+      },
+      'required': ['yer'],
+    }),
+    ToolSpec('uygulama_ac', 'Telefonda kurulu bir uygulamayı açar.', {
+      'type': 'object',
+      'properties': {
+        'ad': {'type': 'string', 'description': 'Uygulamanın adı'},
+      },
+      'required': ['ad'],
+    }),
+  ];
+
+  /// Hatırlatma kurmak dışındaki işler kilitli telefonda yapılmaz.
+  bool needsUnlock(ToolCall call) => call.name != 'hatirlatma_kur';
+
+  Future<TaskPlan> plan(ToolCall call) {
+    final args = _Args(call.args);
+    return switch (call.name) {
+      'alarm_kur' => _alarm(args),
+      'hatirlatma_kur' => _remind(args),
+      'hatirlatmalari_oku' => _reminders(),
+      'hatirlatma_sil' => _forget(args),
+      'takvime_ekle' => _event(args),
+      'ara' => _call(args),
+      'mesaj_yaz' => _message(args),
+      'yol_tarifi' => _directions(args),
+      'uygulama_ac' => _open(args),
+      _ => throw const TaskException('Bunu henüz yapamıyorum.'),
+    };
+  }
+
+  Future<TaskPlan> _alarm(_Args args) async {
+    final hour = args.integer('saat');
+    final minute = args.integer('dakika');
+    if (hour == null ||
+        minute == null ||
+        hour < 0 ||
+        hour > 23 ||
+        minute < 0 ||
+        minute > 59) {
+      throw const TaskException('Alarmın saatini anlayamadım.');
+    }
+    final wanted = args.list('gunler').map(fold).toSet();
+    final days = [
+      for (final (i, day) in weekdays.indexed)
+        if (wanted.contains(fold(day))) i + 1,
+    ];
+    final t = now();
+    var at = DateTime(t.year, t.month, t.day, hour, minute);
+    if (!at.isAfter(t)) at = DateTime(t.year, t.month, t.day + 1, hour, minute);
+    final when = days.isEmpty
+        ? describeTime(at, t)
+        : '${days.length == 7 ? 'her gün' : 'her ${days.map((d) => weekdays[d - 1]).join(', ')}'} ${clock(at)}';
+    return TaskPlan(
+      run: () => phone.setAlarm(hour, minute, args.text('not'), days),
+      after: 'Alarmı $when için kurdum.',
+      result: 'Alarm kuruldu: $when',
+    );
+  }
+
+  Future<TaskPlan> _remind(_Args args) async {
+    final text = args.need('metin', 'Neyi hatırlatacağımı anlayamadım.');
+    final at = args.time('zaman');
+    if (at == null) {
+      throw const TaskException('Ne zaman hatırlatacağımı anlayamadım.');
+    }
+    if (!at.isAfter(now())) {
+      throw const TaskException('O saat geçmiş. Ne zaman hatırlatayım?');
+    }
+    if (!await phone.allow(Permit.notify)) {
+      throw const TaskException(
+        'Hatırlatabilmem için bildirim izni gerekiyor. Telefonun ayarlarından '
+        'Yako uygulamasına izin verebilirsin.',
+      );
+    }
+    final when = describeTime(at, now());
+    return TaskPlan(
+      run: () => phone.remind(at, text),
+      after: 'Tamam, $when için hatırlatma kurdum: $text.',
+      result: 'Hatırlatma kuruldu: $when, $text',
+    );
+  }
+
+  Future<TaskPlan> _reminders() async {
+    final list = await phone.reminders();
+    if (list.isEmpty) {
+      return const TaskPlan(
+        after: 'Bekleyen bir hatırlatman yok.',
+        result: 'Hatırlatma yok',
+      );
+    }
+    final lines = [
+      for (final r in list) '${describeTime(r.at, now())}, ${r.text}',
+    ].join('. ');
+    return TaskPlan(
+      after: '${list.length} hatırlatman var. $lines.',
+      result: lines,
+    );
+  }
+
+  Future<TaskPlan> _forget(_Args args) async {
+    final wanted = fold(args.text('metin'));
+    final found = [
+      for (final r in await phone.reminders())
+        if (wanted.isNotEmpty && fold(r.text).contains(wanted)) r,
+    ];
+    if (found.isEmpty) {
+      throw const TaskException('Böyle bir hatırlatma bulamadım.');
+    }
+    if (found.length > 1) {
+      throw TaskException(
+        'Buna uyan ${found.length} hatırlatma var: '
+        '${found.map((r) => '${describeTime(r.at, now())}, ${r.text}').join('; ')}. '
+        'Hangisini sileyim?',
+      );
+    }
+    return TaskPlan(
+      run: () => phone.forget(found.single.id),
+      after: 'Sildim: ${found.single.text}.',
+      result: 'Hatırlatma silindi: ${found.single.text}',
+    );
+  }
+
+  Future<TaskPlan> _event(_Args args) async {
+    final title = args.need('baslik', 'Takvime ne ekleyeceğimi anlayamadım.');
+    final start = args.time('baslangic');
+    if (start == null) {
+      throw const TaskException('Etkinliğin zamanını anlayamadım.');
+    }
+    final wantedEnd = args.time('bitis');
+    final end = wantedEnd != null && wantedEnd.isAfter(start)
+        ? wantedEnd
+        : start.add(const Duration(hours: 1));
+    return TaskPlan(
+      before:
+          '$title, ${describeTime(start, now())}. Takvimi açıyorum, kaydetmeyi '
+          'unutma.',
+      run: () => phone.addEvent(title, start, end, args.text('yer')),
+      result: 'Takvim ekranı dolduruldu, kaydetmek kullanıcıda',
+    );
+  }
+
+  Future<TaskPlan> _call(_Args args) async {
+    final who = args.need('kisi', 'Kimi arayacağımı anlayamadım.');
+    if (_emergency.contains(who.replaceAll(RegExp(r'\D'), ''))) {
+      // Android acil numaraları uygulamalara aratmaz; zaman da kaybettirme.
+      final number = who.replaceAll(RegExp(r'\D'), '');
+      return TaskPlan(
+        run: () => phone.dial(number),
+        result: '$number çevirme ekranında, aramayı kullanıcı başlatacak',
+      );
+    }
+    final person = await _find(who);
+    if (!await phone.allow(Permit.call)) {
+      throw const TaskException('Arayabilmem için telefon izni gerekiyor.');
+    }
+    return TaskPlan(
+      confirm: '${person.name} aranacak. Onaylıyor musun?',
+      detail: person.id,
+      before: 'Arıyorum.',
+      run: () => phone.call(person.id),
+      result: '${person.name} arandı',
+    );
+  }
+
+  Future<TaskPlan> _message(_Args args) async {
+    final who = args.need('kisi', 'Kime yazacağımı anlayamadım.');
+    final text = args.need('metin', 'Ne yazacağımı anlayamadım.');
+    final sms = args.text('uygulama') == 'sms';
+    final person = await _find(who);
+    final app = sms ? 'SMS' : 'WhatsApp';
+    return TaskPlan(
+      confirm: '${person.name} için $app mesajı: $text. Onaylıyor musun?',
+      detail: person.id,
+      before: 'Mesajı hazırladım, göndermek için gönder tuşuna bas.',
+      run: () => sms
+          ? phone.writeSms(person.id, text)
+          : phone.writeWhatsApp(internationalNumber(person.id), text),
+      result: 'Mesaj $app içinde hazırlandı, göndermek kullanıcıda',
+    );
+  }
+
+  /// Numarayı olduğu gibi, adı rehberden bulur.
+  Future<Entry> _find(String who) async {
+    if (RegExp(r'^\+?[\d\s()-]{3,}$').hasMatch(who)) return Entry(who, who);
+    if (!await phone.allow(Permit.contacts)) {
+      throw const TaskException(
+        'Kişiyi bulabilmem için rehber izni gerekiyor. İstersen numarayı '
+        'söyleyebilirsin.',
+      );
+    }
+    final found = bestMatches(who, await phone.contacts(), (e) => e.name);
+    if (found.isEmpty) throw TaskException('Rehberde $who bulamadım.');
+    final numbers = {for (final e in found) internationalNumber(e.id)};
+    if (numbers.length > 1) {
+      final names = found.map((e) => e.name).toSet();
+      throw TaskException(
+        names.length == 1
+            ? 'Rehberde birden çok ${names.single} var. Numarasını söyler misin?'
+            : 'Birkaç kişi buldum: ${names.take(4).join(', ')}. Hangisi?',
+      );
+    }
+    return found.first;
+  }
+
+  Future<TaskPlan> _directions(_Args args) async {
+    final place = args.need('yer', 'Nereye gideceğini anlayamadım.');
+    final mode = switch (args.text('ulasim')) {
+      'yürüyüş' => 'walking',
+      'toplu taşıma' => 'transit',
+      'bisiklet' => 'bicycling',
+      _ => 'driving',
+    };
+    return TaskPlan(
+      before: '$place için yol tarifini açıyorum.',
+      run: () => phone.directions(place, mode),
+      result: 'Yol tarifi açıldı: $place',
+    );
+  }
+
+  Future<TaskPlan> _open(_Args args) async {
+    final name = args.need('ad', 'Hangi uygulamayı açacağımı anlayamadım.');
+    final found = bestMatches(name, await phone.apps(), (e) => e.name);
+    if (found.isEmpty) {
+      throw TaskException('Telefonunda $name uygulamasını bulamadım.');
+    }
+    // Belirsizse en kısa ad: "Google" için "Google Haritalar" değil "Google".
+    final app = found.reduce((a, b) => b.name.length < a.name.length ? b : a);
+    return TaskPlan(
+      before: '${app.name} açılıyor.',
+      run: () => phone.open(app.id),
+      result: '${app.name} açıldı',
+    );
+  }
+}
+
+/// Yapay zekadan gelen, türüne güvenilmeyen değerler.
+class _Args {
+  const _Args(this._map);
+  final Map<String, dynamic> _map;
+
+  String text(String key) => _map[key]?.toString().trim() ?? '';
+
+  String need(String key, String problem) {
+    final value = text(key);
+    if (value.isEmpty) throw TaskException(problem);
+    return value;
+  }
+
+  int? integer(String key) => switch (_map[key]) {
+    final num n => n.toInt(),
+    final String s => int.tryParse(s),
+    _ => null,
+  };
+
+  List<String> list(String key) => switch (_map[key]) {
+    final List<dynamic> l => [for (final e in l) '$e'],
+    _ => const [],
+  };
+
+  /// Saat dilimi yazılmışsa atılır; model hep yerel saati kasteder.
+  DateTime? time(String key) => DateTime.tryParse(
+    text(key).replaceFirst(RegExp(r'(Z|[+-]\d\d:?\d\d)$'), ''),
+  );
+}

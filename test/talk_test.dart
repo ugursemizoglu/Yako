@@ -1,0 +1,481 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yako/ai/chat_provider.dart';
+import 'package:yako/settings/key_store.dart';
+import 'package:yako/talk/talk_controller.dart';
+import 'package:yako/talk/talk_screen.dart';
+import 'package:yako/tasks/task_planner.dart';
+import 'package:yako/voice/voice.dart';
+import 'package:yako/wake/wake.dart';
+import 'package:yako/wake/wake_section.dart';
+
+import 'fake_phone.dart';
+
+String textOf(ChatMessage m) => switch (m) {
+  UserSaid(:final text) || YakoSaid(:final text) => text,
+  TasksDone(:final results) => results.join(' / '),
+};
+
+const silence = VoiceException('duymadım', kind: VoiceProblem.silence);
+const hiccup = VoiceException('tökezledim', kind: VoiceProblem.hiccup);
+
+/// Sıradaki sözleri/hataları verir; sıra bitince iptal edilene kadar bekler.
+class FakeVoice implements Voice {
+  final script = <Object>[];
+  final spoken = <String>[];
+  int listens = 0;
+  Completer<String?>? open;
+  Completer<void>? speaking;
+
+  @override
+  Future<String?> listen({required void Function(String) onPartial}) async {
+    if (open != null) throw StateError('iki dinleme çakıştı');
+    listens++;
+    if (script.isEmpty) return (open = Completer()).future;
+    final next = script.removeAt(0);
+    if (next is! String) throw next;
+    onPartial(next);
+    return next;
+  }
+
+  @override
+  Future<void> cancelListening() async {
+    open?.complete(null);
+    open = null;
+  }
+
+  @override
+  Future<void> speak(
+    String text, {
+    required void Function(double) onMouth,
+  }) async {
+    spoken.add(text);
+    onMouth(0.7);
+    await speaking?.future;
+  }
+
+  @override
+  Future<void> stopSpeaking() async {
+    speaking?.complete();
+    speaking = null;
+  }
+}
+
+class FakeProvider implements ChatProvider {
+  Future<String> Function() answer = () async => 'merhaba';
+  final calls = <List<ToolCall>>[];
+  final asked = <List<ChatMessage>>[];
+
+  @override
+  Future<ChatReply> reply({
+    required String system,
+    required List<ChatMessage> messages,
+    List<ToolSpec> tools = const [],
+  }) async {
+    asked.add(messages);
+    if (calls.isNotEmpty) return ChatReply('', calls: calls.removeAt(0));
+    return ChatReply(await answer());
+  }
+}
+
+class FakeKeyStore implements KeyStore {
+  String? key;
+
+  @override
+  Future<String?> read() async => key;
+  @override
+  Future<void> write(String value) async => key = value;
+  @override
+  Future<void> delete() async => key = null;
+}
+
+class FakeWake implements Wake {
+  WakeStatus now = const WakeStatus();
+  bool allowMic = true;
+
+  @override
+  Future<WakeStatus> status() async => now;
+  @override
+  Future<WakeStatus> enable() async =>
+      now = WakeStatus(enabled: allowMic, mic: allowMic);
+  @override
+  Future<WakeStatus> disable() async => now = const WakeStatus(mic: true);
+  @override
+  Future<void> openPermission() async =>
+      now = const WakeStatus(enabled: true, mic: true, canOpen: true);
+}
+
+void main() {
+  late FakeVoice voice;
+  late FakeProvider provider;
+  late TalkController talk;
+  late FakePhone phone;
+  late TaskPlanner planner;
+
+  setUp(() {
+    voice = FakeVoice();
+    provider = FakeProvider();
+    phone = FakePhone();
+    planner = TaskPlanner(phone, now: () => DateTime(2026, 12, 31, 21, 30));
+    talk = TalkController(
+      voice: voice,
+      openProvider: () async => provider,
+      planner: planner,
+      retryDelay: Duration.zero,
+    );
+  });
+
+  test('düğmesiz, art arda konuşur ve önceki sözleri hatırlar', () async {
+    voice.script.addAll(['selam', 'nasılsın']);
+    unawaited(talk.start());
+    await pumpEventQueue();
+    expect(voice.spoken, ['merhaba', 'merhaba']);
+    expect(provider.asked.last.map(textOf), ['selam', 'merhaba', 'nasılsın']);
+    expect(talk.phase, TalkPhase.listening);
+  });
+
+  test('sessizlikte hata göstermeden dinlemeyi sürdürür', () async {
+    voice.script.addAll([...List.filled(10, silence), 'selam']);
+    unawaited(talk.start());
+    await pumpEventQueue(times: 200);
+    expect(voice.spoken, ['merhaba']);
+    expect(talk.notice, isNull);
+  });
+
+  test('ses hizmeti sürekli bozuksa durup söyler', () async {
+    voice.script.addAll(List.filled(TalkController.maxHiccups, hiccup));
+    await talk.start();
+    expect(talk.notice, 'tökezledim');
+    expect(talk.phase, TalkPhase.idle);
+  });
+
+  test('izin yoksa tekrar denemez', () async {
+    voice.script.add(const VoiceException('izin yok'));
+    await talk.start();
+    expect(voice.listens, 1);
+    expect(talk.notice, 'izin yok');
+  });
+
+  test('düşünürken düğmeye basmak cevabı kaybettirmez', () async {
+    final reply = Completer<String>();
+    provider.answer = () => reply.future;
+    voice.script.add('yako nasılsın');
+    unawaited(talk.start());
+    await pumpEventQueue();
+    expect(talk.phase, TalkPhase.thinking);
+    await talk.press();
+    reply.complete('iyiyim');
+    await pumpEventQueue();
+    expect(voice.spoken, ['iyiyim']);
+  });
+
+  test('konuşurken basınca susar ve dinlemeye döner', () async {
+    voice.speaking = Completer();
+    voice.script.add('selam');
+    unawaited(talk.start());
+    await pumpEventQueue();
+    expect(talk.phase, TalkPhase.speaking);
+    await talk.press();
+    await pumpEventQueue();
+    expect(talk.phase, TalkPhase.listening);
+  });
+
+  test('ara verilir ve yeniden başlatılır', () async {
+    unawaited(talk.start());
+    await pumpEventQueue();
+    await talk.press();
+    expect(talk.phase, TalkPhase.idle);
+    expect(voice.open, isNull);
+
+    voice.script.add('döndüm');
+    unawaited(talk.press());
+    await pumpEventQueue();
+    expect(voice.spoken, ['merhaba']);
+    expect(talk.phase, TalkPhase.listening);
+  });
+
+  test('uygulama kapanınca geç gelen cevap okunmaz', () async {
+    final reply = Completer<String>();
+    provider.answer = () => reply.future;
+    voice.script.add('selam');
+    unawaited(talk.start());
+    await pumpEventQueue();
+    await talk.stop();
+    reply.complete('geç kaldım');
+    await pumpEventQueue();
+    expect(voice.spoken, isEmpty);
+    expect(voice.listens, 1);
+  });
+
+  test('geçmiş sınırlı kalır ve kullanıcı sözüyle başlar', () async {
+    voice.script.addAll(List.filled(15, 'selam'));
+    unawaited(talk.start());
+    await pumpEventQueue(times: 300);
+    expect(provider.asked, hasLength(15));
+    expect(provider.asked.last, hasLength(TalkController.historyLimit + 1));
+    expect(provider.asked.last.first, isA<UserSaid>());
+  });
+
+  test('anahtar yoksa dinlemez', () async {
+    talk = TalkController(
+      voice: voice,
+      openProvider: () async => null,
+      planner: planner,
+    );
+    await talk.start();
+    expect(talk.notice, contains('anahtar'));
+    expect(voice.listens, 0);
+    expect(talk.phase, TalkPhase.idle);
+  });
+
+  test('yapay zeka hatası gösterilir, soru geçmişe girmez', () async {
+    provider.answer = () async => throw const ChatException('sınır doldu');
+    voice.script.add('selam');
+    await talk.start();
+    expect(talk.notice, 'sınır doldu');
+
+    provider.answer = () async => 'tamam';
+    voice.script.add('selam');
+    unawaited(talk.start());
+    await pumpEventQueue();
+    expect(talk.notice, isNull);
+    expect(provider.asked.last, hasLength(1));
+  });
+
+  test('beklenmedik hata sessiz kalmaz', () async {
+    provider.answer = () async => throw StateError('x');
+    voice.script.add('selam');
+    await talk.start();
+    expect(talk.notice, contains('Beklenmedik'));
+    expect(talk.phase, TalkPhase.idle);
+  });
+
+  test('biçim işaretleri ve emoji okunmaz', () {
+    expect(
+      forSpeech('**Selam** 😊\n\nşapkam 1 numara!'),
+      'Selam şapkam 1 numara!',
+    );
+  });
+
+  test('duygu etiketi okunmaz, hale yansır, geçmişte kalır', () async {
+    provider.answer = () async => '[dert] Yanındayım.';
+    voice.script.addAll(['üzgünüm', 'evet']);
+    unawaited(talk.start());
+    await pumpEventQueue();
+    expect(voice.spoken.first, 'Yanındayım.');
+    expect(talk.feeling, Feeling.trouble);
+    expect(talk.mouth.value, 0.7);
+    expect(textOf(provider.asked.last[1]), '[dert] Yanındayım.');
+  });
+
+  test('duygu etiketi ayrılır', () {
+    expect(splitFeeling('[neşe] Yaşasın!'), (Feeling.joy, 'Yaşasın!'));
+    expect(splitFeeling('\n[Sakin]Tamam'), (Feeling.calm, 'Tamam'));
+    expect(splitFeeling('[şaşkın] Aa'), (Feeling.calm, 'Aa'));
+    expect(splitFeeling('Etiketsiz'), (Feeling.calm, 'Etiketsiz'));
+  });
+
+  group('işler', () {
+    void ask(String name, Map<String, dynamic> args) {
+      voice.script.add('iş');
+      provider.calls.add([ToolCall(name, args)]);
+    }
+
+    test('sesle onaylanan arama yapılır ve geçmişe girer', () async {
+      ask('ara', {'kisi': 'Anne'});
+      voice.script.addAll(['evet', 'teşekkürler']);
+      unawaited(talk.start());
+      await pumpEventQueue();
+      expect(phone.done, ['ara 0535 000 00 00']);
+      expect(voice.spoken.take(2), [
+        'Anne aranacak. Onaylıyor musun?',
+        'Arıyorum.',
+      ]);
+      expect(provider.asked.last.map(textOf), [
+        'iş',
+        'Anne arandı',
+        '[sakin] Arıyorum.',
+        'teşekkürler',
+      ]);
+    });
+
+    for (final (name, answers) in [
+      ('hayır', <Object>['hayır']),
+      ('sessizlik', <Object>[silence, silence, silence]),
+      ('anlaşılmayan söz', <Object>['hava', 'deniz', 'kum']),
+    ]) {
+      test('$name aramayı iptal eder', () async {
+        ask('ara', {'kisi': 'Anne'});
+        voice.script.addAll(answers);
+        unawaited(talk.start());
+        await pumpEventQueue(times: 100);
+        expect(phone.done, isEmpty);
+        expect(voice.spoken.last, 'Tamam, vazgeçtim.');
+        expect(talk.phase, TalkPhase.listening);
+        expect(talk.pending, isNull);
+      });
+    }
+
+    test('düğmeyle onay', () async {
+      for (final yes in [true, false]) {
+        ask('ara', {'kisi': 'Anne'});
+        unawaited(talk.start());
+        await pumpEventQueue();
+        expect(talk.phase, TalkPhase.confirming);
+        await talk.decide(yes);
+        await pumpEventQueue();
+        expect(phone.done, [if (yes) 'ara 0535 000 00 00']);
+        phone.done.clear();
+        await talk.stop();
+      }
+    });
+
+    test('onay beklerken çıkılırsa aranmaz', () async {
+      ask('ara', {'kisi': 'Anne'});
+      unawaited(talk.start());
+      await pumpEventQueue();
+      await talk.stop();
+      await pumpEventQueue();
+      expect(phone.done, isEmpty);
+      expect(talk.phase, TalkPhase.idle);
+    });
+
+    test('kilit açılmazsa yapılmaz', () async {
+      phone.unlocks = false;
+      ask('uygulama_ac', {'ad': 'YouTube'});
+      unawaited(talk.start());
+      await pumpEventQueue();
+      expect(phone.done, isEmpty);
+      expect(voice.spoken.single, contains('kilidini aç'));
+    });
+
+    test('saat ekranı kısa süre öne geçince sohbet kesilmez', () async {
+      phone.onRun = () {
+        talk.stop();
+        talk.start();
+      };
+      ask('alarm_kur', {'saat': 7, 'dakika': 0});
+      unawaited(talk.start());
+      await pumpEventQueue();
+      expect(voice.spoken, ['Alarmı yarın 07:00 için kurdum.']);
+      expect(talk.phase, TalkPhase.listening);
+    });
+
+    testWidgets('onay düğmeleri küçük ekrana sığar', (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 560)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      ask('mesaj_yaz', {'kisi': 'Anne', 'metin': 'geç kalacağım ' * 12});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TalkScreen(
+            controller: talk,
+            keyStore: FakeKeyStore(),
+            wake: FakeWake(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('0535 000 00 00'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Evet'));
+      await tester.pumpAndSettle();
+      expect(phone.done.single, startsWith('wa 905350000000 geç'));
+      await talk.stop();
+    });
+  });
+
+  testWidgets('açılınca dinler, ayarlarda durur, anahtarla döner', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(320, 560)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // Yako hiç durmadığı için pumpAndSettle beklemesin.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    provider.answer = () async => 'çok uzun bir cevap ' * 30;
+    voice.script.add('selam');
+    final keys = FakeKeyStore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TalkScreen(controller: talk, keyStore: keys, wake: FakeWake()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('selam'), findsOneWidget);
+    expect(talk.phase, TalkPhase.listening);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byTooltip('Ayarlar'));
+    await tester.pumpAndSettle();
+    expect(talk.phase, TalkPhase.idle);
+    await tester.enterText(find.byType(TextField), ' deneme-anahtar ');
+    await tester.tap(find.text('Kaydet'));
+    await tester.pumpAndSettle();
+    expect(keys.key, 'deneme-anahtar');
+    expect(find.text('Kayıtlı bir anahtar var.'), findsOneWidget);
+    expect(find.text('deneme-anahtar'), findsNothing);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(talk.phase, TalkPhase.listening);
+
+    // Arka plana geçince mikrofon bırakılır, dönünce yeniden dinlenir.
+    for (final (state, phase) in [
+      (AppLifecycleState.inactive, TalkPhase.listening),
+      (AppLifecycleState.hidden, TalkPhase.idle),
+      (AppLifecycleState.inactive, TalkPhase.listening),
+      (AppLifecycleState.resumed, TalkPhase.listening),
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+      await tester.pump();
+      expect(talk.phase, phase, reason: "$state: ${talk.notice}");
+    }
+    await talk.stop();
+  });
+
+  Future<void> openWake(WidgetTester tester, FakeWake wake) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: WakeSection(wake: wake)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+  }
+
+  bool isOn(WidgetTester tester) =>
+      tester.widget<Switch>(find.byType(Switch)).value;
+
+  testWidgets('Hey Yako açılınca eksik izni anlatır', (tester) async {
+    await openWake(tester, FakeWake());
+    expect(isOn(tester), isTrue);
+
+    await tester.tap(find.text('İzin ekranını aç'));
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('İzin ekranını aç'), findsNothing);
+    expect(isOn(tester), isTrue);
+  });
+
+  testWidgets('mikrofon izni verilmezse Hey Yako kapalı kalır', (tester) async {
+    await openWake(tester, FakeWake()..allowMic = false);
+    expect(isOn(tester), isFalse);
+    expect(find.textContaining('mikrofon izni gerekiyor'), findsOneWidget);
+  });
+}

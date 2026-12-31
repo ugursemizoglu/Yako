@@ -1,0 +1,192 @@
+package com.yakamoz.yako
+
+import android.Manifest
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.Telephony
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * Yako'nun telefonda yaptığı işler (lib/tasks/phone.dart). Onay sorma, eşleştirme
+ * ve cümleler Dart tarafındadır; burası yalnızca Android'e iletir.
+ */
+class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
+    MethodChannel.MethodCallHandler {
+
+    private val channel = MethodChannel(messenger, "yako/phone")
+    private var permissionResult: MethodChannel.Result? = null
+
+    init {
+        channel.setMethodCallHandler(this)
+        Reminders.scheduleAll(activity)
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            when (call.method) {
+                "unlock" -> unlock(result)
+                "allow" -> allow(call.arguments as String, result)
+                "contacts" -> result.success(contacts())
+                "apps" -> result.success(apps())
+                else -> result.success(act(call))
+            }
+        } catch (e: ActivityNotFoundException) {
+            result.error("no_app", null, null)
+        } catch (e: SecurityException) {
+            result.error("denied", null, null)
+        }
+    }
+
+    private fun act(call: MethodCall): Any? {
+        when (call.method) {
+            "alarm" -> start(
+                Intent(AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(AlarmClock.EXTRA_HOUR, call.argument<Int>("hour"))
+                    .putExtra(AlarmClock.EXTRA_MINUTES, call.argument<Int>("minute"))
+                    .putExtra(AlarmClock.EXTRA_MESSAGE, call.argument<String>("note"))
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                    .apply {
+                        val days = call.argument<List<Int>>("days").orEmpty()
+                        if (days.isNotEmpty()) putExtra(AlarmClock.EXTRA_DAYS, ArrayList(days))
+                    },
+            )
+            "event" -> start(
+                Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                    .putExtra(CalendarContract.Events.TITLE, call.argument<String>("title"))
+                    .putExtra(CalendarContract.Events.EVENT_LOCATION, call.argument<String>("place"))
+                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, call.long("start"))
+                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, call.long("end")),
+            )
+            "call" -> start(Intent(Intent.ACTION_CALL, tel(call.arguments as String)))
+            "dial" -> start(Intent(Intent.ACTION_DIAL, tel(call.arguments as String)))
+            "sms" -> start(
+                Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", call.argument("number"), null))
+                    .putExtra("sms_body", call.argument<String>("text"))
+                    .setPackage(Telephony.Sms.getDefaultSmsPackage(activity)),
+            )
+            "whatsapp" -> {
+                val uri = Uri.parse("https://wa.me/" + call.argument<String>("number"))
+                    .buildUpon().appendQueryParameter("text", call.argument("text")).build()
+                startIn(uri, "com.whatsapp", "com.whatsapp.w4b")
+            }
+            "directions" -> {
+                val uri = Uri.parse("https://www.google.com/maps/dir/?api=1").buildUpon()
+                    .appendQueryParameter("destination", call.argument("place"))
+                    .appendQueryParameter("travelmode", call.argument("mode")).build()
+                startIn(uri, "com.google.android.apps.maps", null)
+            }
+            "open" -> start(
+                activity.packageManager.getLaunchIntentForPackage(call.arguments as String)
+                    ?: throw ActivityNotFoundException(),
+            )
+            "remind" -> Reminders.add(activity, call.long("at"), call.argument("text")!!)
+            "reminders" -> return Reminders.all(activity).map {
+                mapOf("id" to it.id, "at" to it.at, "text" to it.text)
+            }
+            "forget" -> Reminders.remove(activity, call.arguments as Int)
+            else -> throw IllegalArgumentException(call.method)
+        }
+        return null
+    }
+
+    // Küçük sayılar Dart'tan Int olarak gelebilir.
+    private fun MethodCall.long(name: String) = argument<Number>(name)!!.toLong()
+
+    private fun tel(number: String) = Uri.fromParts("tel", number, null)
+
+    private fun start(intent: Intent) = activity.startActivity(intent)
+
+    /** Bağlantıyı sırayla verilen uygulamalarda dener; null, herhangi biri demektir. */
+    private fun startIn(uri: Uri, vararg packages: String?) {
+        packages.forEachIndexed { i, name ->
+            try {
+                return start(Intent(Intent.ACTION_VIEW, uri).setPackage(name))
+            } catch (e: ActivityNotFoundException) {
+                if (i == packages.lastIndex) throw e
+            }
+        }
+    }
+
+    /** Kilitliyken başkası arama yapamasın, rehbere bakamasın: önce kilit açılır. */
+    private fun unlock(result: MethodChannel.Result) {
+        val keyguard = activity.getSystemService(KeyguardManager::class.java)
+        if (!keyguard.isKeyguardLocked) return result.success(true)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return result.success(false)
+        keyguard.requestDismissKeyguard(
+            activity,
+            object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() = result.success(true)
+                override fun onDismissCancelled() = result.success(false)
+                override fun onDismissError() = result.success(false)
+            },
+        )
+    }
+
+    private fun allow(what: String, result: MethodChannel.Result) {
+        val permission = when (what) {
+            "contacts" -> Manifest.permission.READ_CONTACTS
+            "call" -> Manifest.permission.CALL_PHONE
+            "notify" ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Manifest.permission.POST_NOTIFICATIONS
+                } else {
+                    return result.success(true)
+                }
+            else -> throw IllegalArgumentException(what)
+        }
+        if (activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            return result.success(true)
+        }
+        permissionResult?.success(false)
+        permissionResult = result
+        activity.requestPermissions(arrayOf(permission), REQUEST)
+    }
+
+    fun onPermissionResult(requestCode: Int, grants: IntArray) {
+        if (requestCode != REQUEST) return
+        permissionResult?.success(grants.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+        permissionResult = null
+    }
+
+    private fun contacts(): List<Map<String, String>> {
+        val found = LinkedHashMap<Long, Map<String, String>>()
+        activity.contentResolver.query(
+            Phone.CONTENT_URI,
+            arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME, Phone.NUMBER),
+            null, null,
+            // Kişinin birden çok numarası varsa varsayılanı, yoksa cep numarası.
+            "${Phone.IS_SUPER_PRIMARY} DESC, ${Phone.TYPE} = ${Phone.TYPE_MOBILE} DESC",
+        )?.use {
+            while (it.moveToNext()) {
+                val name = it.getString(1) ?: continue
+                val number = it.getString(2) ?: continue
+                found.putIfAbsent(it.getLong(0), mapOf("name" to name, "id" to number))
+            }
+        }
+        return found.values.toList()
+    }
+
+    private fun apps(): List<Map<String, String>> {
+        val manager = activity.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return manager.queryIntentActivities(launcher, 0)
+            .map { mapOf("name" to it.loadLabel(manager).toString(), "id" to it.activityInfo.packageName) }
+            .distinctBy { it["id"] }
+    }
+
+    fun dispose() = channel.setMethodCallHandler(null)
+
+    private companion object {
+        const val REQUEST = 4103
+    }
+}

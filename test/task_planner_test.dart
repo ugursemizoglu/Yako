@@ -1,0 +1,152 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yako/ai/chat_provider.dart';
+import 'package:yako/tasks/phone.dart';
+import 'package:yako/tasks/task_planner.dart';
+import 'package:yako/tasks/turkish.dart';
+
+import 'fake_phone.dart';
+
+void main() {
+  late FakePhone phone;
+  late TaskPlanner planner;
+
+  setUp(() {
+    phone = FakePhone();
+    planner = TaskPlanner(phone, now: () => DateTime(2026, 12, 31, 21, 30));
+  });
+
+  Future<TaskPlan> run(String name, Map<String, dynamic> args) async {
+    final plan = await planner.plan(ToolCall(name, args));
+    await plan.run?.call();
+    return plan;
+  }
+
+  Matcher failsWith(String text) => throwsA(
+    isA<TaskException>().having((e) => e.message, 'message', contains(text)),
+  );
+
+  test('alarm: gün, yineleme ve bozuk saat', () async {
+    var plan = await run('alarm_kur', {'saat': 7, 'dakika': 0.0});
+    expect(plan.after, 'Alarmı yarın 07:00 için kurdum.');
+    plan = await run('alarm_kur', {'saat': 23, 'dakika': 5});
+    expect(plan.after, contains('bugün 23:05'));
+    plan = await run('alarm_kur', {
+      'saat': 6,
+      'dakika': 45,
+      'gunler': ['Pazartesi', 'cuma'],
+    });
+    expect(plan.after, contains('her Pazartesi, Cuma 06:45'));
+    expect(phone.done.last, 'alarm 6:45 [1, 5]');
+    expect(run('alarm_kur', {'saat': 25, 'dakika': 0}), failsWith('saatini'));
+  });
+
+  test('hatırlatma: yerel saat, geçmiş zaman, izin', () async {
+    final plan = await run('hatirlatma_kur', {
+      'metin': 'ilaç',
+      'zaman': '2027-01-01T09:00:00+03:00',
+    });
+    expect(plan.after, contains('yarın 09:00'));
+    expect(phone.done.single, 'hatırlat 2027-01-01 09:00:00.000 ilaç');
+    expect(
+      run('hatirlatma_kur', {'metin': 'x', 'zaman': '2026-12-31T20:00'}),
+      failsWith('geçmiş'),
+    );
+    phone.denied.add(Permit.notify);
+    expect(
+      run('hatirlatma_kur', {'metin': 'x', 'zaman': '2027-01-05T20:00'}),
+      failsWith('bildirim izni'),
+    );
+  });
+
+  test('hatırlatmalar okunur ve silinir', () async {
+    expect((await run('hatirlatmalari_oku', {})).after, contains('yok'));
+    phone.waiting = [
+      Reminder(4, DateTime(2027, 1, 1, 9), 'İlaç iç'),
+      Reminder(7, DateTime(2027, 1, 2, 9), 'Ekmek al'),
+    ];
+    expect(
+      (await run('hatirlatmalari_oku', {})).after,
+      '2 hatırlatman var. yarın 09:00, İlaç iç. 2 Ocak Cumartesi 2027 09:00, Ekmek al.',
+    );
+    await run('hatirlatma_sil', {'metin': 'ilac'});
+    expect(phone.done, ['sil 4']);
+    expect(run('hatirlatma_sil', {'metin': 'süt'}), failsWith('bulamadım'));
+  });
+
+  test('takvim: bitiş verilmezse bir saat', () async {
+    await run('takvime_ekle', {
+      'baslik': 'Dişçi',
+      'baslangic': '2027-01-04T15:00',
+    });
+    expect(
+      phone.done.single,
+      'takvim Dişçi 2027-01-04 15:00:00.000 2027-01-04 16:00:00.000',
+    );
+  });
+
+  test('arama ve mesaj her zaman onay ister', () async {
+    for (final (name, args) in [
+      ('ara', {'kisi': 'annemi'}),
+      ('ara', {'kisi': '0212 555 44 33'}),
+      ('mesaj_yaz', {'kisi': 'Ayşe Kaya', 'metin': 'yoldayım'}),
+      ('mesaj_yaz', {'kisi': 'Anne', 'metin': 'geldim', 'uygulama': 'sms'}),
+    ]) {
+      final plan = await planner.plan(ToolCall(name, args));
+      expect(plan.confirm, contains('Onaylıyor musun?'), reason: '$args');
+      expect(plan.detail, isNotEmpty);
+    }
+    expect(phone.done, isEmpty);
+  });
+
+  test('WhatsApp numarası ülke koduyla gider', () async {
+    await run('mesaj_yaz', {'kisi': 'ayşe yılmaz', 'metin': 'selam'});
+    expect(phone.done.single, 'wa 905321112233 selam');
+    expect(internationalNumber('+90 533 444 55 66'), '905334445566');
+    expect(internationalNumber('0049 30 123'), '4930123');
+  });
+
+  test('acil numara doğrudan aranmaz, çevirme ekranı açılır', () async {
+    final plan = await run('ara', {'kisi': '112'});
+    expect(plan.confirm, isNull);
+    expect(phone.done, ['çevir 112']);
+  });
+
+  test('kişi belirsizse, yoksa veya izin yoksa söyler', () async {
+    expect(run('ara', {'kisi': 'Ayşe'}), failsWith('Ayşe Yılmaz, Ayşe Kaya'));
+    expect(run('ara', {'kisi': 'Mehmet'}), failsWith('bulamadım'));
+    phone.denied.add(Permit.contacts);
+    expect(run('ara', {'kisi': 'Anne'}), failsWith('rehber izni'));
+  });
+
+  test('uygulama ve yol tarifi', () async {
+    await run('uygulama_ac', {'ad': 'you tube'});
+    await run('uygulama_ac', {'ad': 'google'});
+    await run('uygulama_ac', {'ad': 'haritalar'});
+    await run('yol_tarifi', {'yer': 'Kadıköy', 'ulasim': 'yürüyüş'});
+    expect(phone.done, ['aç yt', 'aç g', 'aç maps', 'yol Kadıköy walking']);
+    expect(run('uygulama_ac', {'ad': 'Netflix'}), failsWith('bulamadım'));
+  });
+
+  test('onay sözleri; şüphede hayır', () {
+    for (final yes in ['evet', 'Evet ara onu', 'TAMAM', 'olur gönder']) {
+      expect(parseConsent(yes), isTrue, reason: yes);
+    }
+    for (final no in ['hayır', 'yok arama', 'evet yani hayır', 'İPTAL et']) {
+      expect(parseConsent(no), isFalse, reason: no);
+    }
+    expect(parseConsent('hava nasıl'), isNull);
+    expect(parseConsent(''), isNull);
+  });
+
+  test('her tanıtılan iş tanınıyor', () {
+    for (final spec in TaskPlanner.specs) {
+      expect(
+        planner.plan(ToolCall(spec.name, const {})).catchError((Object e) {
+          expect('$e', isNot(contains('henüz')));
+          return const TaskPlan(result: '');
+        }),
+        completes,
+      );
+    }
+  });
+}

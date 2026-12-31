@@ -1,0 +1,145 @@
+import 'package:flutter/services.dart';
+
+/// Rehberdeki bir kişi ([id] numarası) veya uygulama ([id] paket adı).
+class Entry {
+  const Entry(this.name, this.id);
+  final String name;
+  final String id;
+}
+
+class Reminder {
+  const Reminder(this.id, this.at, this.text);
+  final int id;
+  final DateTime at;
+  final String text;
+}
+
+/// Kullanıcıya olduğu gibi söylenebilecek Türkçe bir hata.
+class TaskException implements Exception {
+  const TaskException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+enum Permit { contacts, call, notify }
+
+/// Telefonda yapılabilen işler (bkz. PhoneBridge.kt).
+abstract interface class PhoneActions {
+  /// Kilit ekranı açıksa kullanıcıdan kilidi açmasını ister.
+  Future<bool> unlock();
+  Future<bool> allow(Permit permit);
+  Future<List<Entry>> contacts();
+  Future<List<Entry>> apps();
+
+  /// [days] [DateTime.weekday] değerleridir; boşsa alarm bir kez çalar.
+  Future<void> setAlarm(int hour, int minute, String note, List<int> days);
+  Future<void> addEvent(
+    String title,
+    DateTime start,
+    DateTime end,
+    String place,
+  );
+  Future<void> call(String number);
+
+  /// Numarayı çevirme ekranına yazar, aramayı kullanıcı başlatır.
+  Future<void> dial(String number);
+
+  /// Mesajı uygulamasında hazırlar, gönderme tuşuna kullanıcı basar.
+  Future<void> writeSms(String number, String text);
+  Future<void> writeWhatsApp(String number, String text);
+  Future<void> directions(String place, String mode);
+  Future<void> open(String package);
+  Future<void> remind(DateTime at, String text);
+  Future<List<Reminder>> reminders();
+  Future<void> forget(int id);
+}
+
+class AndroidPhone implements PhoneActions {
+  static const _channel = MethodChannel('yako/phone');
+
+  Future<T?> _call<T>(String method, [Object? argument]) async {
+    try {
+      return await _channel.invokeMethod<T>(method, argument);
+    } on PlatformException catch (e) {
+      throw TaskException(switch (e.code) {
+        'no_app' => 'Bunu yapacak uygulamayı telefonunda bulamadım.',
+        'denied' => 'Bunun için telefon bana izin vermedi.',
+        _ => 'Bunu yaparken bir sorun çıktı.',
+      });
+    }
+  }
+
+  Future<List<Entry>> _entries(String method) async => [
+    for (final item in await _call<List<Object?>>(method) ?? const [])
+      if (item case {'name': final String name, 'id': final String id})
+        Entry(name, id),
+  ];
+
+  @override
+  Future<bool> unlock() async => await _call<bool>('unlock') ?? false;
+  @override
+  Future<bool> allow(Permit permit) async =>
+      await _call<bool>('allow', permit.name) ?? false;
+  @override
+  Future<List<Entry>> contacts() => _entries('contacts');
+  @override
+  Future<List<Entry>> apps() => _entries('apps');
+
+  @override
+  Future<void> setAlarm(int hour, int minute, String note, List<int> days) =>
+      _call<void>('alarm', {
+        'hour': hour,
+        'minute': minute,
+        'note': note,
+        // Android haftayı pazardan (1) başlatır.
+        'days': [for (final d in days) d % 7 + 1],
+      });
+
+  @override
+  Future<void> addEvent(
+    String title,
+    DateTime start,
+    DateTime end,
+    String place,
+  ) => _call<void>('event', {
+    'title': title,
+    'start': start.millisecondsSinceEpoch,
+    'end': end.millisecondsSinceEpoch,
+    'place': place,
+  });
+
+  @override
+  Future<void> call(String number) => _call<void>('call', number);
+  @override
+  Future<void> dial(String number) => _call<void>('dial', number);
+  @override
+  Future<void> writeSms(String number, String text) =>
+      _call<void>('sms', {'number': number, 'text': text});
+  @override
+  Future<void> writeWhatsApp(String number, String text) =>
+      _call<void>('whatsapp', {'number': number, 'text': text});
+  @override
+  Future<void> directions(String place, String mode) =>
+      _call<void>('directions', {'place': place, 'mode': mode});
+  @override
+  Future<void> open(String package) => _call<void>('open', package);
+  @override
+  Future<void> remind(DateTime at, String text) =>
+      _call<void>('remind', {'at': at.millisecondsSinceEpoch, 'text': text});
+
+  @override
+  Future<List<Reminder>> reminders() async => [
+    for (final item in await _call<List<Object?>>('reminders') ?? const [])
+      if (item case {
+        'id': final int id,
+        'at': final int at,
+        'text': final String text,
+      })
+        Reminder(id, DateTime.fromMillisecondsSinceEpoch(at), text),
+  ];
+
+  @override
+  Future<void> forget(int id) => _call<void>('forget', id);
+}

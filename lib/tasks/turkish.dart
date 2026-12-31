@@ -1,0 +1,112 @@
+const _months = [
+  'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', //
+  'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
+];
+
+/// Pazartesiden başlar ([DateTime.weekday] - 1).
+const weekdays = [
+  'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', //
+  'Pazar',
+];
+
+String clock(DateTime t) =>
+    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+/// "31 Aralık Perşembe"
+String describeDate(DateTime t) =>
+    '${t.day} ${_months[t.month - 1]} ${weekdays[t.weekday - 1]}';
+
+/// "bugün 18:30", "yarın 09:00", "5 Ocak Salı 09:00"
+String describeTime(DateTime t, DateTime now) {
+  // Yaz saati geçişinden etkilenmemek için günler UTC'de sayılır.
+  final days = DateTime.utc(
+    t.year,
+    t.month,
+    t.day,
+  ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+  final day = switch (days) {
+    0 => 'bugün',
+    1 => 'yarın',
+    _ => t.year == now.year ? describeDate(t) : '${describeDate(t)} ${t.year}',
+  };
+  return '$day ${clock(t)}';
+}
+
+/// Karşılaştırma için sadeleştirir: "Çiğdem IŞIK" -> "cigdem isik".
+String fold(String text) {
+  const from = 'çğıöşüâîû';
+  const to = 'cgiosuaiu';
+  final lower = text
+      .replaceAll('İ', 'i')
+      .replaceAll('I', 'ı')
+      .toLowerCase()
+      .split('')
+      .map((c) => from.contains(c) ? to[from.indexOf(c)] : c)
+      .join();
+  return lower.replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ').trim();
+}
+
+/// Adı [query] ile en iyi eşleşenler; hiçbiri uymazsa boş liste.
+List<T> bestMatches<T>(
+  String query,
+  Iterable<T> items,
+  String Function(T) nameOf,
+) {
+  final wanted = fold(query);
+  if (wanted.isEmpty) return [];
+  final words = wanted.split(' ');
+
+  int score(String name) {
+    final folded = fold(name);
+    if (folded.isEmpty) return 0;
+    if (folded == wanted) return 4;
+    final parts = folded.split(' ');
+    if (words.every(parts.contains)) return 3;
+    if (words.every((w) => parts.any((p) => p.startsWith(w)))) return 2;
+    // "annemi" -> "Anne", "you tube" -> "YouTube"
+    bool isSuffixed(String w, String p) =>
+        p.length >= 3 && w.startsWith(p) && w.length - p.length <= 3;
+    if (parts.length == words.length &&
+        words.indexed.every((e) => isSuffixed(e.$2, parts[e.$1]))) {
+      return 1;
+    }
+    return folded.replaceAll(' ', '') == wanted.replaceAll(' ', '') ? 3 : 0;
+  }
+
+  var best = 1;
+  final found = <T>[];
+  for (final item in items) {
+    final s = score(nameOf(item));
+    if (s < best) continue;
+    if (s > best) found.clear();
+    best = s;
+    found.add(item);
+  }
+  return found;
+}
+
+/// Onay sorusuna verilen cevap: evet, hayır veya anlaşılmadı (null).
+bool? parseConsent(String text) {
+  const no = {
+    'hayir', 'yok', 'vazgec', 'vazgectim', 'iptal', 'dur', 'olmaz', //
+    'istemiyorum', 'arama', 'aramayalim', 'gonderme', 'yazma', 'bosver',
+    'sakin', 'degil', 'bekle', 'yanlis',
+  };
+  const yes = {
+    'evet', 'olur', 'tamam', 'onayla', 'onayliyorum', 'ara', 'gonder', //
+    'yaz', 'tabii', 'tabi', 'aynen', 'elbette',
+  };
+  final words = fold(text).split(' ').toSet();
+  // Şüphede kalınca hayır kazanır.
+  if (words.any(no.contains)) return false;
+  return words.any(yes.contains) ? true : null;
+}
+
+/// WhatsApp'ın istediği ülke kodlu numara: "0532 123 45 67" -> "905321234567".
+String internationalNumber(String number) {
+  final digits = number.replaceAll(RegExp(r'\D'), '');
+  if (number.trim().startsWith('+')) return digits;
+  if (digits.startsWith('00')) return digits.substring(2);
+  if (digits.startsWith('0')) return '90${digits.substring(1)}';
+  return digits.length == 10 ? '90$digits' : digits;
+}

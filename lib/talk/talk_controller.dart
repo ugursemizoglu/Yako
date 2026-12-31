@@ -1,0 +1,364 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../ai/chat_provider.dart';
+import '../ai/persona.dart';
+import '../tasks/phone.dart';
+import '../tasks/task_planner.dart';
+import '../tasks/turkish.dart';
+import '../voice/voice.dart';
+
+enum TalkPhase { idle, listening, thinking, confirming, speaking }
+
+/// Yako'nun son cevabındaki duygu.
+enum Feeling { calm, joy, trouble }
+
+/// Düğmesiz sohbet: [start] ile başlar, [stop] diyene veya bir sorun çıkana
+/// kadar dinle, sor, sesli cevap ver, yeniden dinle diye sürer.
+class TalkController extends ChangeNotifier {
+  TalkController({
+    required this.voice,
+    required this.openProvider,
+    required this.planner,
+    this.retryDelay = const Duration(milliseconds: 400),
+  });
+
+  /// Yapay zekaya gönderilen en fazla eski adım sayısı.
+  static const historyLimit = 20;
+
+  /// Ses hizmeti üst üste bu kadar tökezlerse sohbet durur.
+  static const maxHiccups = 3;
+
+  /// Onay beklerken bu kadar sessizlik veya anlaşılmayan söz vazgeçmek sayılır.
+  static const maxConsentTries = 3;
+
+  final Voice voice;
+
+  /// Anahtar yoksa null döner.
+  final Future<ChatProvider?> Function() openProvider;
+  final TaskPlanner planner;
+  final Duration retryDelay;
+
+  final List<ChatMessage> _history = [];
+
+  /// Süren sohbetin kimliği; değişince eski sohbetin işleri yok sayılır.
+  int _session = 0;
+  bool _active = false;
+  bool _disposed = false;
+
+  /// Android'in kendi ekranı (kilit, saat) kısa süre öne geçtiğinde sohbet
+  /// kesilmesin; ekran geri gelmezse [stop] sonradan uygulanır.
+  bool _holding = false;
+  bool _stopLater = false;
+
+  Completer<bool>? _decision;
+
+  TalkPhase phase = TalkPhase.idle;
+  String heard = '';
+  String said = '';
+  String? notice;
+  Feeling feeling = Feeling.calm;
+
+  /// Yako'nun sesi şu an çalıyor mu?
+  bool talking = false;
+
+  /// Onay beklenen iş; yoksa null.
+  TaskPlan? pending;
+
+  /// Konuşurken sesin açıklığı (0-1); bilinmiyorsa null.
+  final mouth = ValueNotifier<double?>(null);
+
+  Future<void> press() async {
+    switch (phase) {
+      case TalkPhase.idle:
+        await start();
+      case TalkPhase.listening:
+        await stop();
+      case TalkPhase.thinking:
+        break; // Yanlışlıkla basınca cevap kaybolmasın.
+      case TalkPhase.confirming:
+        await decide(false);
+      case TalkPhase.speaking:
+        await voice.stopSpeaking(); // Susar ve dinlemeye geçer.
+    }
+  }
+
+  /// Onay düğmeleri.
+  Future<void> decide(bool yes) async {
+    final decision = _decision;
+    if (decision == null || decision.isCompleted) return;
+    decision.complete(yes);
+    await Future.wait([voice.cancelListening(), voice.stopSpeaking()]);
+  }
+
+  Future<void> start() async {
+    _stopLater = false;
+    if (_active) return;
+    _active = true;
+    final session = ++_session;
+    notice = null;
+    _set(TalkPhase.listening);
+    try {
+      final provider = await openProvider();
+      if (session != _session) return;
+      if (provider == null) {
+        notice = 'Konuşabilmemiz için önce ayarlardan Gemini anahtarını gir.';
+        return;
+      }
+      while (session == _session) {
+        final text = await _listen(session);
+        if (text == null) return;
+        await _answer(provider, text, session);
+      }
+    } on ChatException catch (e) {
+      if (session == _session) notice = e.message;
+    } on VoiceException catch (e) {
+      if (session == _session) notice = e.message;
+    } catch (_) {
+      // Hiçbir sorun sessiz kalmasın.
+      if (session == _session) {
+        notice = 'Beklenmedik bir sorun oldu. Bir daha dener misin?';
+      }
+    } finally {
+      if (session == _session) {
+        _active = false;
+        _set(TalkPhase.idle);
+      }
+    }
+  }
+
+  Future<void> stop() async {
+    if (!_active) return;
+    if (_holding) {
+      _stopLater = true;
+      return;
+    }
+    _active = false;
+    _session++;
+    pending = null;
+    talking = false;
+    _set(TalkPhase.idle);
+    await Future.wait([voice.cancelListening(), voice.stopSpeaking()]);
+  }
+
+  /// Bir söz duyana kadar dinler; sessizlikte yeniden dener.
+  Future<String?> _listen(int session) async {
+    var hiccups = 0;
+    while (session == _session) {
+      _set(TalkPhase.listening);
+      try {
+        final text = await voice.listen(
+          onPartial: (partial) {
+            if (session != _session || phase != TalkPhase.listening) return;
+            heard = partial;
+            said = '';
+            _set(phase);
+          },
+        );
+        return session == _session ? text : null;
+      } on VoiceException catch (e) {
+        if (session != _session) return null;
+        switch (e.kind) {
+          case VoiceProblem.silence:
+            hiccups = 0;
+          case VoiceProblem.hiccup when ++hiccups < maxHiccups:
+            break;
+          default:
+            rethrow;
+        }
+        await Future<void>.delayed(retryDelay);
+      }
+    }
+    return null;
+  }
+
+  Future<void> _answer(ChatProvider provider, String text, int session) async {
+    heard = text;
+    said = '';
+    _set(TalkPhase.thinking);
+
+    final question = UserSaid(text);
+    final reply = await provider.reply(
+      system: yakoSystem(planner.now()),
+      messages: [..._history, question],
+      tools: TaskPlanner.specs,
+    );
+    if (session != _session) return;
+    if (reply.calls.isNotEmpty) return _doTasks(question, reply, session);
+
+    final (mood, body) = splitFeeling(reply.text);
+    if (forSpeech(body).isEmpty) {
+      throw const ChatException('Boş bir cevap geldi. Bir daha sorar mısın?');
+    }
+    // Etiketiyle saklanır; yoksa model sonraki cevaplarda etiketi bırakır.
+    _remember([question, YakoSaid(reply.text.trim())]);
+    feeling = mood;
+    await _say(body, session);
+  }
+
+  void _remember(List<ChatMessage> messages) {
+    _history.addAll(messages);
+    // Geçmiş hep kullanıcının sözüyle başlamalı; iş ve sonucu ayrılmamalı.
+    while (_history.length > historyLimit ||
+        (_history.isNotEmpty && _history.first is! UserSaid)) {
+      _history.removeAt(0);
+    }
+  }
+
+  Future<void> _doTasks(UserSaid question, ChatReply reply, int session) async {
+    feeling = Feeling.calm;
+    final results = <String>[];
+    for (final call in reply.calls) {
+      results.add(
+        session == _session
+            ? await _doTask(call, session)
+            : 'Yarıda kaldı, yapılmadı',
+      );
+    }
+    _remember([
+      question,
+      TasksDone(reply, results),
+      YakoSaid('[sakin] ${said.isEmpty ? 'Tamam.' : said}'),
+    ]);
+  }
+
+  /// İşi yapar ve yapay zekaya bildirilecek sonucu döndürür.
+  Future<String> _doTask(ToolCall call, int session) async {
+    try {
+      if (planner.needsUnlock(call) && !await _hold(planner.phone.unlock)) {
+        throw const TaskException('Bunun için önce telefonun kilidini aç.');
+      }
+      final plan = await planner.plan(call);
+      if (plan.confirm != null && !await _confirm(plan, session)) {
+        await _say('Tamam, vazgeçtim.', session);
+        return 'Kullanıcı onaylamadı, yapılmadı';
+      }
+      if (plan.before case final text?) await _say(text, session);
+      // Kullanıcı bu arada uygulamadan çıktıysa arkasından iş yapma.
+      if (session != _session) return 'Yarıda kaldı, yapılmadı';
+      if (plan.run case final run?) {
+        // Ardından konuşulacaksa kısa süre öne geçen ekran sohbeti kesmesin.
+        plan.after == null ? await run() : await _hold(run);
+      }
+      if (plan.after case final text?) await _say(text, session);
+      return plan.result;
+    } on TaskException catch (e) {
+      await _say(e.message, session);
+      return 'Yapılamadı: ${e.message}';
+    }
+  }
+
+  Future<T> _hold<T>(Future<T> Function() work) async {
+    _holding = true;
+    try {
+      return await work();
+    } finally {
+      _holding = false;
+      if (_stopLater) {
+        _stopLater = false;
+        await stop();
+      }
+    }
+  }
+
+  /// Sesle veya düğmeyle evet denirse true.
+  Future<bool> _confirm(TaskPlan plan, int session) async {
+    final decision = _decision = Completer<bool>();
+    pending = plan;
+    try {
+      await _say(plan.confirm!, session, phase: TalkPhase.confirming);
+      for (var tries = 0; tries < maxConsentTries; tries++) {
+        if (session != _session) return false;
+        if (decision.isCompleted) return await decision.future;
+        String? answer;
+        try {
+          answer = await voice.listen(onPartial: (_) {});
+        } on VoiceException catch (e) {
+          if (e.kind == VoiceProblem.blocked) rethrow;
+          await Future<void>.delayed(retryDelay);
+          continue;
+        }
+        if (session != _session) return false;
+        if (decision.isCompleted) return await decision.future;
+        final consent = parseConsent(answer ?? '');
+        if (consent != null) return consent;
+        if (tries < maxConsentTries - 1) {
+          await _say(
+            'Evet mi, hayır mı?',
+            session,
+            phase: TalkPhase.confirming,
+          );
+        }
+      }
+      return decision.isCompleted && await decision.future;
+    } finally {
+      _decision = null;
+      if (session == _session) pending = null;
+    }
+  }
+
+  Future<void> _say(
+    String text,
+    int session, {
+    TalkPhase phase = TalkPhase.speaking,
+  }) async {
+    if (session != _session) return;
+    said = forSpeech(text);
+    mouth.value = null;
+    talking = true;
+    _set(phase);
+    try {
+      await voice.speak(
+        said,
+        onMouth: (level) {
+          if (session == _session && !_disposed) mouth.value = level;
+        },
+      );
+    } finally {
+      if (session == _session) {
+        talking = false;
+        _set(phase);
+      }
+    }
+  }
+
+  void _set(TalkPhase next) {
+    phase = next;
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    stop();
+    _disposed = true;
+    mouth.dispose();
+    super.dispose();
+  }
+}
+
+final _feelingTag = RegExp(r'^\s*\[(\p{L}+)\]\s*', unicode: true);
+
+/// Cevabın başındaki "[neşe]" gibi duygu etiketini metinden ayırır.
+@visibleForTesting
+(Feeling, String) splitFeeling(String reply) {
+  final tag = _feelingTag.firstMatch(reply);
+  if (tag == null) return (Feeling.calm, reply);
+  final feeling = switch (tag[1]!.toLowerCase()) {
+    'neşe' => Feeling.joy,
+    'dert' => Feeling.trouble,
+    _ => Feeling.calm,
+  };
+  return (feeling, reply.substring(tag.end));
+}
+
+/// Seslendirmede tuhaf okunan biçim işaretlerini ve emojileri temizler.
+@visibleForTesting
+String forSpeech(String text) => text
+    .replaceAll(RegExp(r'[*_`#]+'), '')
+    .replaceAll(
+      RegExp(r'[\p{Extended_Pictographic}\u{FE0F}\u{200D}]', unicode: true),
+      '',
+    )
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
