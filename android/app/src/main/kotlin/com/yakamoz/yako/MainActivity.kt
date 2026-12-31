@@ -53,6 +53,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         super.onStart()
+        WakeService.resting = false
         WakeService.appVisible = true
         WakeService.startIfEnabled(this)
     }

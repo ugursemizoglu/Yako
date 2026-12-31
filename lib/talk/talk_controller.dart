@@ -22,6 +22,7 @@ class TalkController extends ChangeNotifier {
     required this.openProvider,
     required this.planner,
     this.retryDelay = const Duration(milliseconds: 400),
+    this.silenceLimit = const Duration(seconds: 30),
   });
 
   /// Yapay zekaya gönderilen en fazla eski adım sayısı.
@@ -39,6 +40,9 @@ class TalkController extends ChangeNotifier {
   final Future<ChatProvider?> Function() openProvider;
   final TaskPlanner planner;
   final Duration retryDelay;
+
+  /// Bu kadar sessizlikten sonra sürekli dinleme bırakılır.
+  final Duration silenceLimit;
 
   final List<ChatMessage> _history = [];
 
@@ -59,6 +63,9 @@ class TalkController extends ChangeNotifier {
   String said = '';
   String? notice;
   Feeling feeling = Feeling.calm;
+
+  /// Uzun sessizlikten sonra uyuyor; "Hey Yako" veya düğme uyandırır.
+  bool resting = false;
 
   /// Yako'nun sesi şu an çalıyor mu?
   bool talking = false;
@@ -96,6 +103,7 @@ class TalkController extends ChangeNotifier {
     _stopLater = false;
     if (_active) return;
     _active = true;
+    resting = false;
     final session = ++_session;
     notice = null;
     _set(TalkPhase.listening);
@@ -129,7 +137,13 @@ class TalkController extends ChangeNotifier {
   }
 
   Future<void> stop() async {
-    if (!_active) return;
+    if (!_active) {
+      if (resting) {
+        resting = false;
+        _set(TalkPhase.idle);
+      }
+      return;
+    }
     if (_holding) {
       _stopLater = true;
       return;
@@ -142,21 +156,45 @@ class TalkController extends ChangeNotifier {
     await Future.wait([voice.cancelListening(), voice.stopSpeaking()]);
   }
 
-  /// Bir söz duyana kadar dinler; sessizlikte yeniden dener.
+  /// Bir söz duyana kadar dinler; sessizlikte yeniden dener. [silenceLimit]
+  /// boyunca kimse konuşmazsa [resting] olur ve null döner.
   Future<String?> _listen(int session) async {
+    Timer? timer;
+    void waitForSpeech() {
+      timer?.cancel();
+      timer = Timer(silenceLimit, () {
+        if (session != _session) return;
+        resting = true;
+        unawaited(voice.cancelListening());
+      });
+    }
+
+    waitForSpeech();
+    try {
+      return await _listenUntilRest(session, waitForSpeech);
+    } finally {
+      timer?.cancel();
+    }
+  }
+
+  Future<String?> _listenUntilRest(int session, void Function() onHeard) async {
     var hiccups = 0;
-    while (session == _session) {
+    while (session == _session && !resting) {
       _set(TalkPhase.listening);
       try {
         final text = await voice.listen(
           onPartial: (partial) {
             if (session != _session || phase != TalkPhase.listening) return;
+            onHeard();
             heard = partial;
             said = '';
             _set(phase);
           },
         );
-        return session == _session ? text : null;
+        if (session != _session) return null;
+        // Tam uyurken gelen söz kaybolmasın.
+        if (text != null) resting = false;
+        return text;
       } on VoiceException catch (e) {
         if (session != _session) return null;
         switch (e.kind) {

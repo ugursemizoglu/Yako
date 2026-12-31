@@ -22,6 +22,13 @@ abstract interface class Wake {
   Future<WakeStatus> enable();
   Future<WakeStatus> disable();
 
+  /// Uygulama ekrandayken mikrofonu "Hey Yako" beklemesine verir veya geri
+  /// alır. Şu an "Hey Yako" bekleniyorsa true döner.
+  Future<bool> rest(bool on);
+
+  /// Uygulama ekrandayken "Hey Yako" duyulunca çağrılır.
+  set onWoken(void Function()? callback);
+
   /// Uygulamanın kendini açabilmesi için gereken izin ekranını açar.
   Future<void> openPermission();
 }
@@ -37,6 +44,19 @@ class AndroidWake implements Wake {
 
   @override
   Future<WakeStatus> disable() => _status('disable');
+
+  @override
+  Future<bool> rest(bool on) async =>
+      await _channel.invokeMethod<bool>('rest', on) ?? false;
+
+  @override
+  set onWoken(void Function()? callback) => _channel.setMethodCallHandler(
+    callback == null
+        ? null
+        : (call) async {
+            if (call.method == 'woken') callback();
+          },
+  );
 
   @override
   Future<void> openPermission() =>

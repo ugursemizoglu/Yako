@@ -94,6 +94,15 @@ class FakeKeyStore implements KeyStore {
 class FakeWake implements Wake {
   WakeStatus now = const WakeStatus();
   bool allowMic = true;
+  bool resting = false;
+
+  @override
+  void Function()? onWoken;
+  @override
+  Future<bool> rest(bool on) async {
+    resting = on;
+    return now.enabled;
+  }
 
   @override
   Future<WakeStatus> status() async => now;
@@ -142,6 +151,50 @@ void main() {
     await pumpEventQueue(times: 200);
     expect(voice.spoken, ['merhaba']);
     expect(talk.notice, isNull);
+  });
+
+  testWidgets('30 saniye sessizlikte uyur, Hey Yako ile uyanır', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    final wake = FakeWake()..now = const WakeStatus(enabled: true, mic: true);
+    voice.script.addAll([silence, 'selam', silence]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TalkScreen(
+          controller: talk,
+          keyStore: FakeKeyStore(),
+          wake: wake,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 29));
+    expect(talk.phase, TalkPhase.listening);
+    expect(wake.resting, isFalse);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(talk.resting, isTrue);
+    expect(wake.resting, isTrue);
+    expect(voice.open, isNull);
+    expect(find.text('"Hey Yako" de veya bas'), findsOneWidget);
+
+    wake.onWoken!();
+    await tester.pumpAndSettle();
+    expect(talk.phase, TalkPhase.listening);
+    expect(wake.resting, isFalse);
+
+    // Uyurken ayarlara girilirse mikrofon tamamen bırakılır.
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(wake.resting, isTrue);
+    await tester.tap(find.byTooltip('Ayarlar'));
+    await tester.pumpAndSettle();
+    expect(wake.resting, isFalse);
+    expect(talk.phase, TalkPhase.idle);
   });
 
   test('ses hizmeti sürekli bozuksa durup söyler', () async {

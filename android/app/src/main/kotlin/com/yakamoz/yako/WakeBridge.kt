@@ -19,6 +19,7 @@ class WakeBridge(private val activity: Activity, messenger: BinaryMessenger) :
 
     init {
         channel.setMethodCallHandler(this)
+        WakeService.onWoken = { channel.invokeMethod("woken", null) }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -28,6 +29,10 @@ class WakeBridge(private val activity: Activity, messenger: BinaryMessenger) :
             "disable" -> {
                 WakeService.setEnabled(activity, false)
                 result.success(status())
+            }
+            "rest" -> {
+                WakeService.resting = call.arguments as Boolean
+                result.success(WakeService.waiting)
             }
             "openPermission" -> {
                 activity.startActivity(
@@ -62,7 +67,10 @@ class WakeBridge(private val activity: Activity, messenger: BinaryMessenger) :
         enableResult = null
     }
 
-    fun dispose() = channel.setMethodCallHandler(null)
+    fun dispose() {
+        channel.setMethodCallHandler(null)
+        WakeService.onWoken = null
+    }
 
     private fun status() = mapOf(
         "enabled" to WakeService.isEnabled(activity),

@@ -15,13 +15,16 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import kotlin.concurrent.thread
 
 /**
- * Uygulama ekranda değilken "Hey Yako" sözünü bekler, duyunca uygulamayı açar.
+ * Uygulama ekranda değilken veya sohbet uzun sessizlikle durmuşken "Hey Yako"
+ * sözünü bekler, duyunca uygulamayı açar ya da sohbeti yeniden başlatır.
  * Ses yalnızca bellekte işlenir; kaydedilmez ve telefondan çıkmaz.
  *
  * Android mikrofonlu hizmeti yalnızca uygulama öndeyken başlatmaya izin verir; bu
@@ -52,6 +55,7 @@ class WakeService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        waiting = true
         if (worker == null) worker = thread(name = "hey-yako") { work() }
         // Arka planda yeniden başlatılan hizmet mikrofon alamaz; uygulama açılınca başlar.
         return START_NOT_STICKY
@@ -59,6 +63,7 @@ class WakeService : Service() {
 
     override fun onDestroy() {
         running = false
+        waiting = false
         synchronized(lock) { lock.notifyAll() }
         super.onDestroy()
     }
@@ -67,8 +72,8 @@ class WakeService : Service() {
         try {
             WakeDetector.open(this).use { detector ->
                 while (running) {
-                    waitUntilHidden()
-                    if (running && listen(detector)) openApp()
+                    waitForMicrophone()
+                    if (running && listen(detector)) wake()
                 }
             }
         } catch (e: Exception) {
@@ -77,11 +82,11 @@ class WakeService : Service() {
         }
     }
 
-    private fun waitUntilHidden() = synchronized(lock) {
-        while (running && appVisible) lock.wait()
+    private fun waitForMicrophone() = synchronized(lock) {
+        while (running && inTalk) lock.wait()
     }
 
-    /** Uyandırma sözünü duyarsa true; uygulama öne gelirse veya hizmet durursa false. */
+    /** Uyandırma sözünü duyarsa true; mikrofon sohbete gerekirse veya hizmet durursa false. */
     @SuppressLint("MissingPermission") // İzin start() içinde denetleniyor.
     private fun listen(detector: WakeDetector): Boolean {
         val rate = WakeDetector.SAMPLE_RATE
@@ -99,7 +104,7 @@ class WakeService : Service() {
             detector.reset()
             record.startRecording()
             val chunk = ShortArray(rate / 10)
-            while (running && !appVisible) {
+            while (running && !inTalk) {
                 val count = record.read(chunk, 0, chunk.size)
                 if (count <= 0) {
                     Thread.sleep(RETRY_MS)
@@ -113,8 +118,13 @@ class WakeService : Service() {
         }
     }
 
-    private fun openApp() {
+    private fun wake() {
         Log.i(TAG, "Uyandırma sözü duyuldu")
+        if (appVisible) {
+            resting = false
+            Handler(Looper.getMainLooper()).post { onWoken?.invoke() }
+            return
+        }
         startActivity(
             Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -162,13 +172,31 @@ class WakeService : Service() {
         private const val OPEN_WAIT_MS = 5000L
         private val lock = Object()
 
-        /** Ekrandayken mikrofon sohbete kalır. */
         @Volatile
         var appVisible = false
             set(value) = synchronized(lock) {
                 field = value
                 lock.notifyAll()
             }
+
+        /** Uygulama ekranda ama sohbet uzun sessizlikle durmuş. */
+        @Volatile
+        var resting = false
+            set(value) = synchronized(lock) {
+                field = value
+                lock.notifyAll()
+            }
+
+        /** Sohbet sürerken mikrofon sohbete kalır. */
+        private val inTalk get() = appVisible && !resting
+
+        /** Hizmet çalışıyor mu? */
+        @Volatile
+        var waiting = false
+            private set
+
+        /** Uygulama ekrandayken söz duyulunca ana iş parçacığında çağrılır. */
+        var onWoken: (() -> Unit)? = null
 
         private fun prefs(context: Context) =
             context.getSharedPreferences("wake", Context.MODE_PRIVATE)

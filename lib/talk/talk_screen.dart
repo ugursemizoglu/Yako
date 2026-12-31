@@ -31,6 +31,9 @@ class _TalkScreenState extends State<TalkScreen> {
   // İzin penceresi ekranı gizlemediği için onShow yeniden izin istetmez.
   late final AppLifecycleListener _lifecycle;
 
+  bool _resting = false;
+  bool _wakeReady = false;
+
   @override
   void initState() {
     super.initState();
@@ -38,13 +41,26 @@ class _TalkScreenState extends State<TalkScreen> {
       onShow: controller.start,
       onHide: controller.stop,
     );
+    controller.addListener(_passMicrophone);
+    widget.wake.onWoken = controller.start;
     WidgetsBinding.instance.addPostFrameCallback((_) => controller.start());
   }
 
   @override
   void dispose() {
+    widget.wake.onWoken = null;
+    controller.removeListener(_passMicrophone);
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  /// Yako uyuyunca mikrofonu "Hey Yako" beklemesine verir, uyanınca geri alır.
+  Future<void> _passMicrophone() async {
+    final resting = controller.resting && controller.phase == TalkPhase.idle;
+    if (resting == _resting) return;
+    _resting = resting;
+    final ready = await widget.wake.rest(resting);
+    if (mounted && resting == _resting) setState(() => _wakeReady = ready);
   }
 
   /// Ayarlardayken dinlemez; dönünce (belki yeni anahtarla) devam eder.
@@ -60,7 +76,7 @@ class _TalkScreenState extends State<TalkScreen> {
   }
 
   YakoMood get _mood => switch (controller.phase) {
-    TalkPhase.idle => YakoMood.idle,
+    TalkPhase.idle => controller.resting ? YakoMood.sleeping : YakoMood.idle,
     TalkPhase.listening => YakoMood.listening,
     TalkPhase.thinking => YakoMood.thinking,
     TalkPhase.confirming => YakoMood.confirming,
@@ -106,7 +122,7 @@ class _TalkScreenState extends State<TalkScreen> {
               if (controller.phase == TalkPhase.confirming)
                 _ConsentButtons(controller: controller)
               else
-                _TalkButton(controller: controller),
+                _TalkButton(controller: controller, wakeReady: _wakeReady),
               const SizedBox(height: 24),
             ],
           ),
@@ -174,13 +190,18 @@ class _Words extends StatelessWidget {
 }
 
 class _TalkButton extends StatelessWidget {
-  const _TalkButton({required this.controller});
+  const _TalkButton({required this.controller, required this.wakeReady});
 
   final TalkController controller;
+  final bool wakeReady;
 
   @override
   Widget build(BuildContext context) {
     final (icon, label) = switch (controller.phase) {
+      TalkPhase.idle when controller.resting && wakeReady => (
+        Icons.mic,
+        '"Hey Yako" de veya bas',
+      ),
       TalkPhase.idle => (Icons.mic, 'Dinlemem için bas'),
       TalkPhase.listening => (Icons.pause, 'Dinliyorum, ara vermek için bas'),
       TalkPhase.thinking => (Icons.more_horiz, 'Düşünüyorum'),
