@@ -7,7 +7,7 @@ import org.vosk.Model
 import org.vosk.Recognizer
 import java.io.File
 
-/** 16 kHz sesin içinde "Hey Yako" veya "Hey Yakamoz" sözünü arar. Tek iş parçacığı içindir. */
+/** 16 kHz sesin içinde "Hey Yako" sözünü ve hatırlatmaya verilen cevabı arar. Tek iş parçacığı içindir. */
 class WakeDetector(private val model: Model) : AutoCloseable {
     private val recognizer = Recognizer(model, SAMPLE_RATE.toFloat(), GRAMMAR).apply {
         setWords(true)
@@ -19,7 +19,24 @@ class WakeDetector(private val model: Model) : AutoCloseable {
 
     fun reset() = recognizer.reset()
 
+    // Hatırlatma çalmadıkça gerekmez.
+    private var answers: Recognizer? = null
+
+    /** Yeni soru: önceki sesler cevap sayılmasın. */
+    fun resetAnswer() {
+        answers?.reset()
+    }
+
+    /** "Tamam" dendiyse true, "ertele" dendiyse false, yoksa null. */
+    fun acceptAnswer(samples: ShortArray, count: Int): Boolean? {
+        val current = answers
+            ?: Recognizer(model, SAMPLE_RATE.toFloat(), ANSWER_GRAMMAR)
+                .apply { setWords(true) }.also { answers = it }
+        return if (current.acceptWaveForm(samples, count)) answerIn(current.result) else null
+    }
+
     override fun close() {
+        answers?.close()
         recognizer.close()
         model.close()
     }
@@ -45,6 +62,32 @@ class WakeDetector(private val model: Model) : AutoCloseable {
         private val GRAMMAR = JSONArray(
             CALLS.flatMap { call -> NAMES.map { "$call ${it.joinToString(" ")}" } } + DECOYS,
         ).toString()
+
+        // Altı sesle denendi: "tamam" 18/18, "ertele" 18/18. Yanlış "tamam" hatırlatmayı
+        // kaybettirir, yanlış "ertele" yalnızca geciktirir; eşikler bu yüzden farklı.
+        private const val MIN_DONE_CONFIDENCE = 0.9
+        private const val MIN_SNOOZE_CONFIDENCE = 0.5
+
+        // "Ertele" de sözlükte yok; benzer okunan parçalarla yakalanır.
+        private val DONE = listOf("tamam", "tamamdır")
+        private val SNOOZE = listOf("er te le", "erteledi", "erteledim")
+        private val ANSWER_DECOYS = listOf(
+            "tamamen", "zaman", "devam", "imam", "akşam", "selam", "adam", "tam", "ama",
+            "erteleme", "ertesi", "erken", "erkek", "tel", "telefon", "elle", "terle", "ele", "ver", "[unk]",
+        )
+        private val ANSWER_GRAMMAR = JSONArray(DONE + SNOOZE + ANSWER_DECOYS).toString()
+
+        /** Yalnızca sözün tamamı cevapsa; odadaki konuşmadan geçen "tamam" sayılmaz. */
+        fun answerIn(json: String): Boolean? {
+            val list = JSONObject(json).optJSONArray("result") ?: return null
+            val words = List(list.length()) { Word(list.getJSONObject(it)) }
+            val sure = words.minOfOrNull { it.confidence } ?: return null
+            return when (words.joinToString(" ") { it.text }) {
+                in DONE -> if (sure >= MIN_DONE_CONFIDENCE) true else null
+                in SNOOZE -> if (sure >= MIN_SNOOZE_CONFIDENCE) false else null
+                else -> null
+            }
+        }
 
         private class Word(json: JSONObject) {
             val text: String = json.getString("word")

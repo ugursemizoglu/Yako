@@ -69,4 +69,8 @@ class FakePhone implements PhoneActions {
   Future<List<Reminder>> reminders() async => waiting;
   @override
   Future<void> forget(int id) => _do('sil $id');
+  @override
+  Future<void> snooze(int id) => _do('ertele $id');
+  @override
+  bool Function(Reminder)? onReminder;
 }

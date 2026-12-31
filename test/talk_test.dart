@@ -6,6 +6,7 @@ import 'package:yako/ai/chat_provider.dart';
 import 'package:yako/settings/key_store.dart';
 import 'package:yako/talk/talk_controller.dart';
 import 'package:yako/talk/talk_screen.dart';
+import 'package:yako/tasks/phone.dart';
 import 'package:yako/tasks/task_planner.dart';
 import 'package:yako/voice/voice.dart';
 import 'package:yako/wake/wake.dart';
@@ -343,6 +344,60 @@ void main() {
     expect(splitFeeling('\n[Sakin]Tamam'), (Feeling.calm, 'Tamam'));
     expect(splitFeeling('[şaşkın] Aa'), (Feeling.calm, 'Aa'));
     expect(splitFeeling('Etiketsiz'), (Feeling.calm, 'Etiketsiz'));
+  });
+
+  group('hatırlatma', () {
+    final reminder = Reminder(3, DateTime(2026, 12, 31, 21, 30), 'su iç');
+    const question = 'Hatırlatma: su iç. Tamam mı, erteleyeyim mi?';
+
+    for (final (answers, done) in [
+      (<Object>['tamam'], 'sil 3'),
+      (<Object>['ertele'], 'ertele 3'),
+      (<Object>['ne', 'on dakika sonra'], 'ertele 3'),
+      (<Object>[silence, silence, silence], null),
+    ]) {
+      test('dinlerken söylenir, cevap: $answers', () async {
+        unawaited(talk.start());
+        await pumpEventQueue();
+        voice.script.addAll(answers);
+        expect(phone.onReminder!(reminder), isTrue);
+        await pumpEventQueue(times: 100);
+        expect(voice.spoken.first, question);
+        expect(phone.done, [?done]);
+        expect(provider.asked, isEmpty);
+        expect(talk.phase, TalkPhase.listening);
+        expect(talk.pending, isNull);
+      });
+    }
+
+    test('cevap verirken gelirse cevap bölünmez', () async {
+      voice.speaking = Completer();
+      voice.script.addAll(['selam', 'tamam']);
+      unawaited(talk.start());
+      await pumpEventQueue();
+      expect(phone.onReminder!(reminder), isTrue);
+      await pumpEventQueue();
+      expect(voice.spoken, ['merhaba']);
+      await voice.stopSpeaking();
+      await pumpEventQueue();
+      expect(voice.spoken.take(2), ['merhaba', question]);
+      expect(phone.done, ['sil 3']);
+    });
+
+    test('sohbet yoksa telefona bırakılır', () {
+      expect(phone.onReminder!(reminder), isFalse);
+    });
+
+    test('çıkılırsa cevap sayılmaz', () async {
+      unawaited(talk.start());
+      await pumpEventQueue();
+      phone.onReminder!(reminder);
+      await pumpEventQueue();
+      expect(talk.phase, TalkPhase.confirming);
+      await talk.stop();
+      await pumpEventQueue();
+      expect(phone.done, isEmpty);
+    });
   });
 
   group('işler', () {

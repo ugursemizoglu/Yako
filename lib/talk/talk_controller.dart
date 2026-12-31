@@ -23,7 +23,9 @@ class TalkController extends ChangeNotifier {
     required this.planner,
     this.retryDelay = const Duration(milliseconds: 400),
     this.silenceLimit = const Duration(seconds: 30),
-  });
+  }) {
+    planner.phone.onReminder = _onReminder;
+  }
 
   /// Yapay zekaya gönderilen en fazla eski adım sayısı.
   static const historyLimit = 20;
@@ -60,6 +62,12 @@ class TalkController extends ChangeNotifier {
 
   /// Onay sorusuna cevap yerine söylenen komut (bkz. [localCommand]).
   String? _interrupt;
+
+  /// Zamanı gelmiş, sohbette söylenmeyi bekleyen hatırlatmalar.
+  final List<Reminder> _due = [];
+
+  /// Kullanıcı şu an bir şey söylüyor mu?
+  bool _hearing = false;
 
   TalkPhase phase = TalkPhase.idle;
   String heard = '';
@@ -110,6 +118,7 @@ class TalkController extends ChangeNotifier {
     final session = ++_session;
     notice = null;
     _interrupt = null;
+    _due.clear();
     _set(TalkPhase.listening);
     try {
       final provider = await openProvider();
@@ -121,9 +130,17 @@ class TalkController extends ChangeNotifier {
         );
       }
       while (session == _session) {
+        if (_interrupt == null && _due.isNotEmpty) {
+          await _remind(_due.removeAt(0), session);
+          continue;
+        }
         final text = _interrupt ?? await _listen(session);
         _interrupt = null;
-        if (text == null) return;
+        if (text == null) {
+          if (session != _session || _due.isEmpty) return;
+          resting = false;
+          continue;
+        }
         await _answer(provider, text, session);
         if (resting) return;
       }
@@ -142,6 +159,53 @@ class TalkController extends ChangeNotifier {
       }
     }
   }
+
+  /// Sohbet sürüyorsa hatırlatmayı sıraya alır, dinliyorsa hemen söyletir.
+  bool _onReminder(Reminder reminder) {
+    if (!_active || resting) return false;
+    if (_due.every((r) => r.id != reminder.id)) _due.add(reminder);
+    // Kullanıcının sözü yarıda kesilmesin.
+    if (phase == TalkPhase.listening && !_hearing) {
+      unawaited(voice.cancelListening());
+    }
+    return true;
+  }
+
+  Future<void> _remind(Reminder reminder, int session) async {
+    const again = 'Tamam mı, erteleyeyim mi?';
+    heard = '';
+    feeling = Feeling.calm;
+    final answer = await _ask(
+      const TaskPlan(
+        choice: TaskChoice(
+          question: again,
+          no: '10 dk ertele',
+          yes: 'Tamam',
+          parse: parseReminder,
+          then: _nothing,
+        ),
+        result: '',
+      ),
+      'Hatırlatma: ${reminder.text}. $again',
+      again,
+      parseReminder,
+      session,
+    );
+    // Cevap yoksa telefon 2 dakika sonra yeniden hatırlatır.
+    if (answer == null || session != _session) return;
+    try {
+      final phone = planner.phone;
+      await (answer ? phone.forget(reminder.id) : phone.snooze(reminder.id));
+      await _say(
+        answer ? 'Tamam, kapattım.' : 'Tamam, 10 dakika sonra yine söylerim.',
+        session,
+      );
+    } on TaskException catch (e) {
+      await _say(e.message, session);
+    }
+  }
+
+  static TaskPlan _nothing(bool yes) => const TaskPlan(result: '');
 
   /// Sohbeti bitiren sorunu hem yazar hem söyler.
   Future<void> _fail(String message, int session) async {
@@ -202,13 +266,15 @@ class TalkController extends ChangeNotifier {
 
   Future<String?> _listenUntilRest(int session, void Function() onHeard) async {
     var hiccups = 0;
-    while (session == _session && !resting) {
+    while (session == _session && !resting && _due.isEmpty) {
+      _hearing = false;
       _set(TalkPhase.listening);
       try {
         final text = await voice.listen(
           onPartial: (partial) {
             if (session != _session || phase != TalkPhase.listening) return;
             onHeard();
+            _hearing = true;
             heard = partial;
             said = '';
             _set(phase);
@@ -452,6 +518,7 @@ class TalkController extends ChangeNotifier {
 
   @override
   void dispose() {
+    planner.phone.onReminder = null;
     stop();
     _disposed = true;
     mouth.dispose();

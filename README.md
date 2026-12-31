@@ -38,7 +38,7 @@ her dediğini de onaylamaz. 😏
 | 🧭 **Navigasyon** | "Ücretli yoldan mı, ücretsizden mi?" diye sorar, dokunmadan başlatır. |
 | 📞 **Arama** | Kişiyi rehberde bulur, onayını alır, arar. |
 | 💬 **Mesaj** | WhatsApp veya SMS mesajını hazırlar, göndermek sende. |
-| ⏰ **Alarm ve hatırlatma** | "10 dakika sonra çayı hatırlat" de, kursun. |
+| ⏰ **Alarm ve hatırlatma** | "10 dakika sonra çayı hatırlat" de, kursun. Sesli hatırlatır; "tamam" veya "ertele" diyene kadar 2 dakikada bir, en fazla 5 kez söyler. Telefon sessizdeyse yalnızca titrer. |
 | 📅 **Takvim** | Etkinliği doldurur, sen kaydedersin. |
 | 📱 **Uygulama aç, "kapat" de** | Uygulamayı açar; "kapat" deyince medyayı durdurup ana ekrana döner. Küçük pencerede oynayan video durur ama pencere ekranda kalabilir. |
 
@@ -148,7 +148,7 @@ Testler için: `flutter test`
 - [x] "Hey Yako" ile uyanma
 - [x] Yan tuşla ve bildirimden açılma
 - [ ] Telefon işlerinin tamamlanması *(takvim ve SMS henüz telefonda denenmedi)*
-- [ ] Sesli ve tekrarlayan hatırlatma
+- [x] Sesli ve tekrarlayan hatırlatma
 - [ ] Notlar, alışveriş ve iş listesi
 - [ ] Hafıza: hatırlasın, "bunu unut" deyince silsin
 - [ ] Sabah özeti

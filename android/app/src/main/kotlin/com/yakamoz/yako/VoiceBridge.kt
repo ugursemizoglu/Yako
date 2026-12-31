@@ -137,6 +137,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) :
     }
 
     private fun startRecognizer() {
+        ReminderService.handOver()
         holdFocus()
         if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
             finishListening { it.error("unavailable", null, null) }

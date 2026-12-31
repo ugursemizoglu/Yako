@@ -64,6 +64,13 @@ abstract interface class PhoneActions {
   Future<void> remind(DateTime at, String text);
   Future<List<Reminder>> reminders();
   Future<void> forget(int id);
+
+  /// Çalan hatırlatmayı 10 dakika erteler. "Tamam" demek [forget] demektir.
+  Future<void> snooze(int id);
+
+  /// Uygulama ekrandayken bir hatırlatmanın zamanı gelince çağrılır. Sohbet
+  /// hatırlatmayı üstlenirse true döner; yoksa telefon kendisi söyler.
+  set onReminder(bool Function(Reminder reminder)? callback);
 }
 
 class AndroidPhone implements PhoneActions {
@@ -153,14 +160,28 @@ class AndroidPhone implements PhoneActions {
   @override
   Future<List<Reminder>> reminders() async => [
     for (final item in await _call<List<Object?>>('reminders') ?? const [])
-      if (item case {
-        'id': final int id,
-        'at': final int at,
-        'text': final String text,
-      })
-        Reminder(id, DateTime.fromMillisecondsSinceEpoch(at), text),
+      ?_reminder(item),
   ];
+
+  static Reminder? _reminder(Object? item) => switch (item) {
+    {'id': final int id, 'at': final int at, 'text': final String text} =>
+      Reminder(id, DateTime.fromMillisecondsSinceEpoch(at), text),
+    _ => null,
+  };
 
   @override
   Future<void> forget(int id) => _call<void>('forget', id);
+  @override
+  Future<void> snooze(int id) => _call<void>('snooze', id);
+
+  @override
+  set onReminder(bool Function(Reminder)? callback) =>
+      _channel.setMethodCallHandler(
+        callback == null
+            ? null
+            : (call) async {
+                final reminder = _reminder(call.arguments);
+                return reminder != null && callback(reminder);
+              },
+      );
 }

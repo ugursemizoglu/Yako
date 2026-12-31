@@ -33,6 +33,16 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
     init {
         channel.setMethodCallHandler(this)
         Reminders.scheduleAll(activity)
+        Reminders.onDue = { reminder, taken ->
+            channel.invokeMethod(
+                "reminder", reminder.toMap(),
+                object : MethodChannel.Result {
+                    override fun success(result: Any?) = taken(result == true)
+                    override fun error(code: String, message: String?, details: Any?) = taken(false)
+                    override fun notImplemented() = taken(false)
+                },
+            )
+        }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -115,9 +125,8 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     ?: throw ActivityNotFoundException(),
             )
             "remind" -> Reminders.add(activity, call.long("at"), call.argument("text")!!)
-            "reminders" -> return Reminders.all(activity).map {
-                mapOf("id" to it.id, "at" to it.at, "text" to it.text)
-            }
+            "reminders" -> return Reminders.all(activity).map { it.toMap() }
+            "snooze" -> Reminders.snooze(activity, call.arguments as Int)
             "forget" -> Reminders.remove(activity, call.arguments as Int)
             else -> throw IllegalArgumentException(call.method)
         }
@@ -255,7 +264,12 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
             .distinctBy { it["id"] }
     }
 
-    fun dispose() = channel.setMethodCallHandler(null)
+    private fun Reminders.Reminder.toMap() = mapOf("id" to id, "at" to at, "text" to text)
+
+    fun dispose() {
+        channel.setMethodCallHandler(null)
+        Reminders.onDue = null
+    }
 
     private companion object {
         const val REQUEST = 4103

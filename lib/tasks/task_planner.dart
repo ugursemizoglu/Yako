@@ -94,7 +94,8 @@ class TaskPlanner {
     ),
     ToolSpec(
       'hatirlatma_kur',
-      'Verilen zamanda bildirim gösterir. "10 dakika sonra" gibi süreleri '
+      'Verilen zamanda sesli hatırlatır; cevap gelmezse 2 dakika arayla en '
+          'fazla 5 kez söyler. "10 dakika sonra" gibi süreleri '
           'şu anki saatten hesapla.',
       {
         'type': 'object',

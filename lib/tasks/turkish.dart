@@ -127,6 +127,21 @@ Answer? parseToll(String text) {
   return (not ? free : paid) ? Answer.yes : Answer.no;
 }
 
+/// Çalan hatırlatmaya cevap: "tamam" [Answer.yes], "ertele" [Answer.no].
+Answer? parseReminder(String text) {
+  const done = {
+    'tamam', 'tamamdir', 'evet', 'olur', 'yaptim', 'aldim', 'ictim', //
+    'hallettim',
+  };
+  final words = fold(text).split(' ');
+  // İkisi birden denirse ertele kazanır; hatırlatma kaybolmasın.
+  if (words.any((w) => w.startsWith('ertele') || w == 'sonra')) {
+    return Answer.no;
+  }
+  if (words.any(const {'degil', 'hayir'}.contains)) return null;
+  return words.any(done.contains) ? Answer.yes : null;
+}
+
 /// WhatsApp'ın istediği ülke kodlu numara: "0532 123 45 67" -> "905321234567".
 String internationalNumber(String number) {
   final digits = number.replaceAll(RegExp(r'\D'), '');

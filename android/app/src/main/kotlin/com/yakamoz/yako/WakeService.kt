@@ -28,7 +28,8 @@ import kotlin.concurrent.thread
  * Ses yalnızca bellekte işlenir; kaydedilmez ve telefondan çıkmaz.
  *
  * Android mikrofonlu hizmeti yalnızca uygulama öndeyken başlatmaya izin verir; bu
- * yüzden hizmet uygulama açılınca (veya [offerAfterBoot] bildirimine dokununca) başlar, mikrofonu ise uygulama gizlenince alır.
+ * yüzden hizmet uygulama açılınca (veya [offerAfterBoot] bildirimine dokununca)
+ * başlar, mikrofonu ise uygulama gizlenince alır.
  */
 class WakeService : Service() {
     @Volatile
@@ -83,7 +84,7 @@ class WakeService : Service() {
     }
 
     private fun waitForMicrophone() = synchronized(lock) {
-        while (running && inTalk) lock.wait()
+        while (running && micBusy) lock.wait()
     }
 
     /** Uyandırma sözünü duyarsa true; mikrofon sohbete gerekirse veya hizmet durursa false. */
@@ -102,13 +103,25 @@ class WakeService : Service() {
                 return false
             }
             detector.reset()
+            var asked: ((Boolean) -> Unit)? = null
             record.startRecording()
             val chunk = ShortArray(rate / 10)
-            while (running && !inTalk) {
+            while (running && !micBusy) {
                 val count = record.read(chunk, 0, chunk.size)
                 if (count <= 0) {
                     Thread.sleep(RETRY_MS)
                     return false
+                }
+                val answer = onAnswer
+                if (answer !== asked) {
+                    asked = answer
+                    detector.resetAnswer()
+                }
+                if (answer != null) {
+                    detector.acceptAnswer(chunk, count)?.let {
+                        onAnswer = null
+                        answer(it)
+                    }
                 }
                 if (detector.accept(chunk, count)) return true
             }
@@ -196,8 +209,18 @@ class WakeService : Service() {
                 lock.notifyAll()
             }
 
+        /** Hatırlatmaya "tamam" (true) veya "ertele" (false) cevabı bekleyen; yoksa null. */
+        @Volatile
+        var onAnswer: ((Boolean) -> Unit)? = null
+            set(value) = synchronized(lock) {
+                field = value
+                lock.notifyAll()
+            }
+
         /** Sohbet sürerken mikrofon sohbete kalır. */
-        private val inTalk get() = appVisible && !resting
+        val inTalk get() = appVisible && !resting
+
+        private val micBusy get() = inTalk && onAnswer == null
 
         /** Hizmet çalışıyor mu? */
         @Volatile
