@@ -16,6 +16,9 @@ abstract interface class Voice {
   });
 
   Future<void> stopSpeaking();
+
+  /// Sohbet bitti: sohbet için duraklatılan müzik kaldığı yerden çalabilir.
+  Future<void> release();
 }
 
 enum VoiceProblem {
@@ -90,6 +93,9 @@ class AndroidVoice implements Voice {
 
   @override
   Future<void> stopSpeaking() => _call<void>('stopSpeaking');
+
+  @override
+  Future<void> release() => _call<void>('release');
 
   Future<T?> _call<T>(String method, [Object? argument]) async {
     try {

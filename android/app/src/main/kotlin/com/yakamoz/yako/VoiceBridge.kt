@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -58,14 +59,41 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 stopSpeaking()
                 result.success(null)
             }
+            "release" -> {
+                releaseFocus()
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
     }
 
-    /** Dinlemeyi iptal eder ve susar. */
+    /** Dinlemeyi iptal eder, susar ve çalan medyayı serbest bırakır. */
     fun quiet() {
         cancelListening()
         stopSpeaking()
+        releaseFocus()
+    }
+
+    // --- Ses önceliği: sohbet sürerken müzik duraklar, bitince kaldığı yerden çalar ---
+
+    private val audio = activity.getSystemService(AudioManager::class.java)
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS) focused = false
+    }
+    private var focused = false
+
+    @Suppress("DEPRECATION")
+    private fun holdFocus() {
+        if (focused) return
+        focused = audio.requestAudioFocus(
+            focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+        ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    @Suppress("DEPRECATION")
+    private fun releaseFocus() {
+        if (focused) audio.abandonAudioFocus(focusListener)
+        focused = false
     }
 
     fun dispose() {
@@ -109,6 +137,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) :
     }
 
     private fun startRecognizer() {
+        holdFocus()
         if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
             finishListening { it.error("unavailable", null, null) }
             return

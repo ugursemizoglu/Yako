@@ -133,6 +133,7 @@ class TalkController extends ChangeNotifier {
       if (session == _session) {
         _active = false;
         _set(TalkPhase.idle);
+        unawaited(voice.release());
       }
     }
   }
@@ -154,7 +155,11 @@ class TalkController extends ChangeNotifier {
     pending = null;
     talking = false;
     _set(TalkPhase.idle);
-    await Future.wait([voice.cancelListening(), voice.stopSpeaking()]);
+    await Future.wait([
+      voice.cancelListening(),
+      voice.stopSpeaking(),
+      voice.release(),
+    ]);
   }
 
   /// Bir söz duyana kadar dinler; sessizlikte yeniden dener. [silenceLimit]

@@ -56,6 +56,11 @@ class FakeVoice implements Voice {
     await speaking?.future;
   }
 
+  int releases = 0;
+
+  @override
+  Future<void> release() async => releases++;
+
   @override
   Future<void> stopSpeaking() async {
     speaking?.complete();
@@ -421,6 +426,7 @@ void main() {
       expect(talk.resting, isTrue);
       expect(talk.phase, TalkPhase.idle);
       expect(voice.listens, 1);
+      expect(voice.releases, 1);
 
       unawaited(talk.start());
       await pumpEventQueue();

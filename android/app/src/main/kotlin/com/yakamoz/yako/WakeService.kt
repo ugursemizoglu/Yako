@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
@@ -92,10 +93,27 @@ class WakeService : Service() {
         val rate = WakeDetector.SAMPLE_RATE
         val mono = AudioFormat.CHANNEL_IN_MONO
         val pcm = AudioFormat.ENCODING_PCM_16BIT
-        val record = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, mono, pcm,
-            maxOf(AudioRecord.getMinBufferSize(rate, mono, pcm), rate * 2),
-        )
+        val audio = getSystemService(AudioManager::class.java)
+        // Medya çalarken telefonun kendi sesini bastıran görüşme mikrofonu gerekir;
+        // yoksa video sesi "Hey Yako"yu örter (ölçüm: 8 çağrının 0'ı yerine 6-8'i).
+        val echo = audio.isMusicActive
+        val format = AudioFormat.Builder()
+            .setSampleRate(rate).setChannelMask(mono).setEncoding(pcm).build()
+        val record = AudioRecord.Builder()
+            .setAudioSource(
+                if (echo) {
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                } else {
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION
+                },
+            )
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(maxOf(AudioRecord.getMinBufferSize(rate, mono, pcm), rate * 2))
+            .apply {
+                // Beklerken başka uygulamaların ses kaydını susturmasın.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setPrivacySensitive(false)
+            }
+            .build()
         try {
             if (record.state != AudioRecord.STATE_INITIALIZED) {
                 Thread.sleep(RETRY_MS)
@@ -104,7 +122,10 @@ class WakeService : Service() {
             detector.reset()
             record.startRecording()
             val chunk = ShortArray(rate / 10)
+            var chunks = 0
             while (running && !inTalk) {
+                // Medya başlayınca veya bitince mikrofon ayarı değişsin.
+                if (++chunks % 10 == 0 && audio.isMusicActive != echo) return false
                 val count = record.read(chunk, 0, chunk.size)
                 if (count <= 0) {
                     Thread.sleep(RETRY_MS)
