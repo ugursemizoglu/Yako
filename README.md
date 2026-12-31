@@ -14,6 +14,7 @@
 ![Gemini](https://img.shields.io/badge/Yapay_zeka-Gemini-1FA3BF)
 ![Dil](https://img.shields.io/badge/Dil-T%C3%BCrk%C3%A7e-E30A17)
 ![Durum](https://img.shields.io/badge/Durum-geli%C5%9Ftiriliyor-FFD54A)
+![Lisans](https://img.shields.io/badge/Lisans-ticari_kullan%C4%B1m_yasak-C9A7FF)
 
 </div>
 
@@ -156,6 +157,19 @@ Testler için: `flutter test`
 
 Fikrin mi var, bir hata mı buldun? **Issues** bölümüne yaz. Yako Türkçe konuşur, sen de
 Türkçe yazabilirsin.
+
+## 📜 Lisans
+
+**Copyright © 2026 Uğur Semizoğlu** · [PolyForm Noncommercial 1.0.0](LICENSE.md)
+
+Kaynağı açık, ticari kullanımı yasak:
+
+- ✅ Kişisel olarak kullanabilir, inceleyebilir, değiştirip geliştirebilirsin.
+- ✅ Ticari amaç olmadan paylaşabilirsin; lisansı ve `Required Notice` satırını koru.
+- ❌ Satamaz, ticari bir işte veya üründe kullanamazsın.
+
+Bu bir özettir; geçerli olan [lisans metnidir](LICENSE.md). Ses modeli ve Vosk kendi
+lisanslarına bağlıdır: [üçüncü taraf bileşenler](ucuncu-taraf/README.md).
 
 ## 🙏 Teşekkürler
 
