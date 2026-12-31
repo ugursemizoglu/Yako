@@ -90,3 +90,6 @@ hs_err_pid*
 CLAUDE.local.md
 .vscode/
 Thumbs.db
+
+# Yalnızca bu bilgisayarda kalan çalışma notları
+CLAUDE.md

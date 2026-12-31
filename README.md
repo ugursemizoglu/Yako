@@ -1,3 +1,169 @@
-# yako
+<div align="center">
 
-A new Flutter project.
+<img src="docs/resimler/kapak.png" alt="Ay ışığında, denizin üstünde üç Yako" width="100%">
+
+# 🌊 Yako
+
+### Telefonunda yaşayan, Türkçe konuşan yapay zeka arkadaşın
+
+**"Hey Yako" de, gerisini konuşarak hallet.**
+
+![Android 7+](https://img.shields.io/badge/Android-7%2B-3DDC84?logo=android&logoColor=white)
+![Flutter](https://img.shields.io/badge/Flutter-Dart-02569B?logo=flutter&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)
+![Gemini](https://img.shields.io/badge/Yapay_zeka-Gemini-1FA3BF)
+![Dil](https://img.shields.io/badge/Dil-T%C3%BCrk%C3%A7e-E30A17)
+![Durum](https://img.shields.io/badge/Durum-geli%C5%9Ftiriliyor-FFD54A)
+
+</div>
+
+---
+
+**Yakamoz**, kısaca **Yako**: sarı balıkçı şapkalı, turkuaz, ışıklı bir deniz damlası.
+Seni dinler, sesli cevap verir, telefonda işlerini halleder. Kısa konuşur, espri yapar,
+her dediğini de onaylamaz. 😏
+
+> 🇬🇧 *Yako is a Turkish-speaking voice companion for Android, built with Flutter and
+> Kotlin. It has an animated character, on-device wake word detection and hands-free
+> phone actions. There is no backend: you bring your own free Gemini API key.*
+
+## ✨ Neler yapar?
+
+| | |
+|---|---|
+| 🎙️ **Düğmesiz sohbet** | Uygulama açıkken konuş, yeter. 30 saniye susarsan uykuya dalar. |
+| 👋 **"Hey Yako"** | Uygulama arkadayken veya ekran kilitliyken de uyanır. Bu söz telefonun içinde, internetsiz tanınır. |
+| 🐟 **Canlı karakter** | 8 hal, göz kırpma ve sesle birlikte oynayan ağız. |
+| 🧭 **Navigasyon** | "Ücretli yoldan mı, ücretsizden mi?" diye sorar, dokunmadan başlatır. |
+| 📞 **Arama** | Kişiyi rehberde bulur, onayını alır, arar. |
+| 💬 **Mesaj** | WhatsApp veya SMS mesajını hazırlar, göndermek sende. |
+| ⏰ **Alarm ve hatırlatma** | "10 dakika sonra çayı hatırlat" de, kursun. |
+| 📅 **Takvim** | Etkinliği doldurur, sen kaydedersin. |
+| 📱 **Uygulama aç, "kapat" de** | Uygulamayı açar; "kapat" deyince medyayı durdurup ana ekrana döner. |
+
+## 🎭 Yako'nun halleri
+
+<div align="center">
+
+| Boşta | Dinliyor | Düşünüyor | Konuşuyor |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/resimler/bosta.png" width="170" alt="Boşta"> | <img src="docs/resimler/dinliyor.png" width="170" alt="Dinliyor"> | <img src="docs/resimler/dusunuyor.png" width="170" alt="Düşünüyor"> | <img src="docs/resimler/konusuyor.png" width="170" alt="Konuşuyor"> |
+| **Onay istiyor** | **Seviniyor** | **Dertleşiyor** | **Uyuyor** |
+| <img src="docs/resimler/onay.png" width="170" alt="Onay istiyor"> | <img src="docs/resimler/seviniyor.png" width="170" alt="Seviniyor"> | <img src="docs/resimler/dertlesiyor.png" width="170" alt="Dertleşiyor"> | <img src="docs/resimler/uyuyor.png" width="170" alt="Uyuyor"> |
+
+</div>
+
+Hepsi kodla çizilir, resim dosyası kullanılmaz: [`yako_painter.dart`](lib/character/yako_painter.dart)
+
+## 📸 Uygulamadan
+
+<div align="center">
+<img src="docs/resimler/ekran-dinliyor.png" width="260" alt="Yako dinliyor">
+&nbsp;&nbsp;&nbsp;
+<img src="docs/resimler/ekran-uyuyor.png" width="260" alt="Yako uyuyor, Hey Yako bekliyor">
+</div>
+
+## 🗣️ Şunları söylemeyi dene
+
+```text
+"Hey Yako"
+"Bugün moralim biraz bozuk."
+"Yarın sabah yediye alarm kur."
+"Yirmi dakika sonra fırını kapatmamı hatırlat."
+"Bursa'ya yol tarifi aç."        →  "Ücretli yoldan mı, ücretsizden mi?"
+"Annemi ara."                    →  "Anne aranacak. Onaylıyor musun?"
+"YouTube'u aç."
+"Kapat."
+```
+
+## 🚀 Kurulum
+
+**Gerekenler:** [Flutter](https://docs.flutter.dev/get-started/install) (Dart 3.14.4 veya
+üstü), Android SDK ve Android 7.0 veya üstü bir telefon. Galaxy S24 FE ile denendi.
+
+1. Bu depoyu bilgisayarına indir ve klasörüne gir.
+2. Telefonunda USB hata ayıklamayı açıp bilgisayara bağla.
+3. Derle ve yükle:
+
+   ```bash
+   flutter pub get
+   flutter run --release
+   ```
+
+4. [aistudio.google.com/apikey](https://aistudio.google.com/apikey) adresinden ücretsiz bir
+   Gemini anahtarı al.
+5. Yako'da **Ayarlar ⚙️** ekranını aç, anahtarı yapıştır, **Kaydet**'e bas.
+6. İstersen aynı ekrandan **"Hey Yako" deyince açıl** seçeneğini aç ve istenen izni ver.
+
+> [!TIP]
+> Ses gelmiyorsa telefonun "Metin okuma" ayarlarından Türkçe sesi indir.
+
+## 🔒 Gizlilik
+
+- **Sunucu yok.** Yako'nun arkasında seni izleyen bir sistem bulunmaz.
+- **Anahtarın telefonunda** şifreli saklanır, koda veya kayıtlara yazılmaz.
+- **"Hey Yako" beklerken** ses telefondan çıkmaz ve kaydedilmez.
+- **Sohbet ederken** sesin telefonun konuşma tanıma hizmetiyle yazıya çevrilir, yazı da
+  cevap için Google Gemini'ye gider. Ücretsiz kullanımda Google bu konuşmaları ürünlerini
+  geliştirmek için kullanabilir; çok özel bilgileri söyleme.
+- **Arama ve mesaj** her zaman senin onayını bekler.
+
+> [!WARNING]
+> Bu sürüm kişisel kullanım içindir. Kendi anahtarını kimseyle paylaşma, anahtarını
+> içeren bir uygulama dağıtma.
+
+> [!IMPORTANT]
+> Yako bir arkadaş gibi konuşur ama doktor ya da psikolog değildir. Acil bir durumda
+> **112**'yi ara ve güvendiğin birine ulaş.
+
+## 🧩 Nasıl çalışır?
+
+```mermaid
+flowchart LR
+    A["Hey Yako<br/>(Vosk, telefonda)"] --> B["Dinleme<br/>SpeechRecognizer"]
+    B --> C["Gemini"]
+    C -->|cevap| D["Konuşma<br/>TextToSpeech"]
+    C -->|iş| E["Onay veya soru"]
+    E --> F["Telefon işi"]
+    F --> D
+    D --> B
+```
+
+| Klasör | İçinde ne var? |
+|---|---|
+| [`lib/character`](lib/character) | Yako'nun çizimi ve halleri |
+| [`lib/talk`](lib/talk) | Sohbet akışı ve ana ekran |
+| [`lib/tasks`](lib/tasks) | Telefon işleri, onaylar, Türkçe tarih ve isim eşleştirme |
+| [`lib/ai`](lib/ai) | Kişilik ve yapay zeka bağlantısı (sağlayıcı değiştirilebilir) |
+| [`android/.../yako`](android/app/src/main/kotlin/com/yakamoz/yako) | Ses, uyandırma ve telefon işlerinin Kotlin tarafı |
+
+Testler için: `flutter test`
+
+## 🗺️ Yol haritası
+
+- [x] Sesli sohbet
+- [x] Canlı karakter
+- [x] "Hey Yako" ile uyanma
+- [ ] Telefon işlerinin tamamlanması *(takvim ve SMS henüz telefonda denenmedi)*
+- [ ] Sesli ve tekrarlayan hatırlatma
+- [ ] Notlar, alışveriş ve iş listesi
+- [ ] Hafıza: hatırlasın, "bunu unut" deyince silsin
+- [ ] Sabah özeti
+- [ ] DeepSeek ve yerel Ollama desteği
+- [ ] iOS
+
+## 🤝 Katkı
+
+Fikrin mi var, bir hata mı buldun? **Issues** bölümüne yaz. Yako Türkçe konuşur, sen de
+Türkçe yazabilirsin.
+
+## 🙏 Teşekkürler
+
+- [Vosk](https://alphacephei.com/vosk/) ve küçük Türkçe ses modeli (Apache 2.0): "Hey Yako"yu duyan kulak
+- [Flutter](https://flutter.dev) ve [Google Gemini](https://ai.google.dev)
+
+<div align="center">
+
+**Denizde ay ışığı, cebinde Yako.** 🌙
+
+</div>
