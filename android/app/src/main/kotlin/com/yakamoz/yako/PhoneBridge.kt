@@ -108,8 +108,7 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
             "close" -> {
                 stopMedia()
                 start(
-                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
                 )
             }
             "open" -> start(
@@ -133,7 +132,9 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
 
     private fun tel(number: String) = Uri.fromParts("tel", number, null)
 
-    private fun start(intent: Intent) = activity.startActivity(intent)
+    // Ayrı görevde açılmazsa "Hey Yako" Yako'yu değil, en son açılan ekranı getirir.
+    private fun start(intent: Intent) =
+        activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     /**
      * Çalan müziği veya videoyu durdurur: önce kulaklıktaki duraklat tuşu gibi,
