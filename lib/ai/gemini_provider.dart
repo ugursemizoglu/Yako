@@ -10,12 +10,16 @@ class GeminiProvider implements ChatProvider {
     required this._apiKey,
     this.model = 'gemini-3.5-flash-lite',
     http.Client? client,
-    this.timeout = const Duration(seconds: 30),
+    this.timeout = const Duration(seconds: 15),
+    this.retryDelay = const Duration(seconds: 1),
   }) : _client = client ?? http.Client();
 
   final String _apiKey;
   final String model;
+
+  /// Tek bir denemenin süresi; gecikirse bir kez daha denenir.
   final Duration timeout;
+  final Duration retryDelay;
   final http.Client _client;
 
   @override
@@ -24,43 +28,53 @@ class GeminiProvider implements ChatProvider {
     required List<ChatMessage> messages,
     List<ToolSpec> tools = const [],
   }) async {
-    final http.Response response;
-    try {
-      response = await _client
-          .post(
-            Uri.https(
-              'generativelanguage.googleapis.com',
-              '/v1beta/models/$model:generateContent',
-            ),
-            // Anahtar adrese değil başlığa yazılır; adresler hata metnine sızabilir.
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': _apiKey,
+    Future<http.Response> send() => _client
+        .post(
+          Uri.https(
+            'generativelanguage.googleapis.com',
+            '/v1beta/models/$model:generateContent',
+          ),
+          // Anahtar adrese değil başlığa yazılır; adresler hata metnine sızabilir.
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': _apiKey,
+          },
+          body: jsonEncode({
+            'systemInstruction': {
+              'parts': [
+                {'text': system},
+              ],
             },
-            body: jsonEncode({
-              'systemInstruction': {
-                'parts': [
-                  {'text': system},
-                ],
-              },
-              'contents': [for (final m in messages) ..._contents(m)],
-              if (tools.isNotEmpty)
-                'tools': [
-                  {
-                    'functionDeclarations': [
-                      for (final t in tools)
-                        {
-                          'name': t.name,
-                          'description': t.description,
-                          'parameters': t.parameters,
-                        },
-                    ],
-                  },
-                ],
-              'generationConfig': {'maxOutputTokens': 1024},
-            }),
-          )
-          .timeout(timeout);
+            'contents': [for (final m in messages) ..._contents(m)],
+            if (tools.isNotEmpty)
+              'tools': [
+                {
+                  'functionDeclarations': [
+                    for (final t in tools)
+                      {
+                        'name': t.name,
+                        'description': t.description,
+                        'parameters': t.parameters,
+                      },
+                  ],
+                },
+              ],
+            'generationConfig': {'maxOutputTokens': 1024},
+          }),
+        )
+        .timeout(timeout);
+
+    http.Response response;
+    try {
+      try {
+        response = await send();
+        if (response.statusCode >= 500) {
+          await Future<void>.delayed(retryDelay);
+          response = await send();
+        }
+      } on TimeoutException {
+        response = await send();
+      }
     } on TimeoutException {
       throw const ChatException('Cevap çok gecikti. Bir daha dener misin?');
     } on Exception {

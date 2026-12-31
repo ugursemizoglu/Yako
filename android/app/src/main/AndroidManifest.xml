@@ -76,6 +76,11 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
+        <!-- Kilitliyken 112 için telefonun acil arama ekranı. -->
+        <intent>
+            <action android:name="com.android.phone.EmergencyDialer.DIAL"/>
+            <data android:scheme="tel"/>
+        </intent>
         <!-- "Şu uygulamayı aç" için kurulu uygulamaların adları. -->
         <intent>
             <action android:name="android.intent.action.MAIN"/>

@@ -7,6 +7,28 @@ import 'package:yako/tasks/turkish.dart';
 import 'fake_phone.dart';
 
 void main() {
+  test('yerel komut yalnızca sözün tamamıysa tanınır', () {
+    for (final (text, name) in [
+      ('Kapat', 'kapat'),
+      ('Hey Yako, kapat!', 'kapat'),
+      ('dinlen', 'dinlen'),
+      ('Kendini dinlenmeye al', 'dinlen'),
+      ("112'yi ara", 'ara'),
+      ('112 ara', 'ara'),
+      ('yüz on ikiyi ara', 'ara'),
+      ('ışığı kapat', null),
+      ('kapatma', null),
+      ('biraz dinlen dedi', null),
+      ("112'yi arama", null),
+      ("112'yi ara dedi", null),
+      ('1122 ara', null),
+      ('ara', null),
+      ('', null),
+    ]) {
+      expect(localCommand(text)?.name, name, reason: text);
+    }
+  });
+
   late FakePhone phone;
   late TaskPlanner planner;
 

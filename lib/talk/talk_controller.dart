@@ -58,6 +58,9 @@ class TalkController extends ChangeNotifier {
 
   Completer<bool>? _decision;
 
+  /// Onay sorusuna cevap yerine söylenen komut (bkz. [localCommand]).
+  String? _interrupt;
+
   TalkPhase phase = TalkPhase.idle;
   String heard = '';
   String said = '';
@@ -106,35 +109,49 @@ class TalkController extends ChangeNotifier {
     resting = false;
     final session = ++_session;
     notice = null;
+    _interrupt = null;
     _set(TalkPhase.listening);
     try {
       final provider = await openProvider();
       if (session != _session) return;
       if (provider == null) {
-        notice = 'Konuşabilmemiz için önce ayarlardan Gemini anahtarını gir.';
-        return;
+        return await _fail(
+          'Konuşabilmemiz için önce ayarlardan Gemini anahtarını gir.',
+          session,
+        );
       }
       while (session == _session) {
-        final text = await _listen(session);
+        final text = _interrupt ?? await _listen(session);
+        _interrupt = null;
         if (text == null) return;
         await _answer(provider, text, session);
         if (resting) return;
       }
     } on ChatException catch (e) {
-      if (session == _session) notice = e.message;
+      await _fail(e.message, session);
     } on VoiceException catch (e) {
-      if (session == _session) notice = e.message;
+      await _fail(e.message, session);
     } catch (_) {
       // Hiçbir sorun sessiz kalmasın.
-      if (session == _session) {
-        notice = 'Beklenmedik bir sorun oldu. Bir daha dener misin?';
-      }
+      await _fail('Beklenmedik bir sorun oldu. Bir daha dener misin?', session);
     } finally {
       if (session == _session) {
         _active = false;
         _set(TalkPhase.idle);
         unawaited(voice.release());
       }
+    }
+  }
+
+  /// Sohbeti bitiren sorunu hem yazar hem söyler.
+  Future<void> _fail(String message, int session) async {
+    if (session != _session) return;
+    notice = message;
+    if (feeling == Feeling.joy) feeling = Feeling.calm;
+    try {
+      await _speak(message, session);
+    } catch (_) {
+      // Ses de bozuksa yazısı ekranda duruyor.
     }
   }
 
@@ -220,6 +237,12 @@ class TalkController extends ChangeNotifier {
   Future<void> _answer(ChatProvider provider, String text, int session) async {
     heard = text;
     said = '';
+    if (localCommand(text) case final command?) {
+      // Geçmişe girmez; yoksa model işlev çağırmadan "yaptım" demeyi öğrenir.
+      feeling = Feeling.calm;
+      await _doTask(command, session);
+      return;
+    }
     _set(TalkPhase.thinking);
 
     final question = UserSaid(text);
@@ -255,7 +278,7 @@ class TalkController extends ChangeNotifier {
     final results = <String>[];
     for (final call in reply.calls) {
       results.add(
-        session == _session
+        session == _session && _interrupt == null
             ? await _doTask(call, session)
             : 'Yarıda kaldı, yapılmadı',
       );
@@ -283,16 +306,22 @@ class TalkController extends ChangeNotifier {
           session,
         );
         if (yes == null) {
-          await _say('Tamam, vazgeçtim.', session);
+          await _giveUp(session);
           return 'Kullanıcı seçmedi, yapılmadı';
         }
         plan = choice.then(yes);
       }
       if (plan.confirm != null && !await _confirm(plan, session)) {
-        await _say('Tamam, vazgeçtim.', session);
+        await _giveUp(session);
         return 'Kullanıcı onaylamadı, yapılmadı';
       }
-      if (plan.before case final text?) await _say(text, session);
+      if (plan.before case final text?) {
+        try {
+          await _say(text, session);
+        } on VoiceException {
+          // Ses bozuk diye 112 ekranı gibi bir iş yarım kalmasın.
+        }
+      }
       // Kullanıcı bu arada uygulamadan çıktıysa arkasından iş yapma.
       if (session != _session) return 'Yarıda kaldı, yapılmadı';
       if (plan.run case final run?) {
@@ -306,6 +335,11 @@ class TalkController extends ChangeNotifier {
       await _say(e.message, session);
       return 'Yapılamadı: ${e.message}';
     }
+  }
+
+  Future<void> _giveUp(int session) async {
+    // Yeni komut beklemesin.
+    if (_interrupt == null) await _say('Tamam, vazgeçtim.', session);
   }
 
   Future<T> _hold<T>(Future<T> Function() work) async {
@@ -358,6 +392,11 @@ class TalkController extends ChangeNotifier {
         }
         if (session != _session) return false;
         if (decision.isCompleted) return await decision.future;
+        // Yoksa "112'yi ara" sözündeki "ara", sorulan aramayı onaylardı.
+        if (answer != null && localCommand(answer) != null) {
+          _interrupt = answer;
+          return null;
+        }
         final parsed = parse(answer ?? '');
         if (parsed != null) {
           return parsed == Answer.cancel ? null : parsed == Answer.yes;
@@ -380,12 +419,20 @@ class TalkController extends ChangeNotifier {
   }) async {
     if (session != _session) return;
     said = forSpeech(text);
+    await _speak(said, session, phase: phase);
+  }
+
+  Future<void> _speak(
+    String text,
+    int session, {
+    TalkPhase phase = TalkPhase.speaking,
+  }) async {
     mouth.value = null;
     talking = true;
     _set(phase);
     try {
       await voice.speak(
-        said,
+        text,
         onMouth: (level) {
           if (session == _session && !_disposed) mouth.value = level;
         },

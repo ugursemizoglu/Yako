@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,7 +9,12 @@ import 'package:yako/ai/gemini_provider.dart';
 
 void main() {
   Future<ChatReply> ask(MockClientHandler handler) =>
-      GeminiProvider(apiKey: 'test-key', client: MockClient(handler)).reply(
+      GeminiProvider(
+        apiKey: 'test-key',
+        client: MockClient(handler),
+        timeout: const Duration(milliseconds: 20),
+        retryDelay: Duration.zero,
+      ).reply(
         system: 'Sen Yako',
         messages: const [
           UserSaid('selam'),
@@ -106,6 +112,52 @@ void main() {
       ask((_) async => throw http.ClientException('x')),
       failsWith('İnternete ulaşamadım'),
     );
+  });
+
+  for (final (name, fail) in [
+    ('5xx', () async => http.Response('', 503)),
+    ('zaman aşımı', () => Completer<http.Response>().future),
+  ]) {
+    test('$name bir kez yeniden denenir', () async {
+      var tries = 0;
+      final answer = await ask((_) async {
+        if (++tries == 1) return fail();
+        return json({
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {'text': 'geldim'},
+                ],
+              },
+            },
+          ],
+        });
+      });
+      expect(answer.text, 'geldim');
+
+      tries = 0;
+      await expectLater(
+        ask((_) {
+          tries++;
+          return fail();
+        }),
+        throwsA(isA<ChatException>()),
+      );
+      expect(tries, 2);
+    });
+  }
+
+  test('sınır dolunca yeniden denenmez', () async {
+    var tries = 0;
+    await expectLater(
+      ask((_) async {
+        tries++;
+        return http.Response('', 429);
+      }),
+      throwsA(isA<ChatException>()),
+    );
+    expect(tries, 1);
   });
 
   test('JSON olmayan sunucu hatası', () {

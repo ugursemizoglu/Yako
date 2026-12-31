@@ -14,6 +14,7 @@ import android.provider.CalendarContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.Telephony
 import android.telecom.TelecomManager
+import android.util.Log
 import android.view.KeyEvent
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -37,6 +38,7 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         try {
             when (call.method) {
+                "locked" -> result.success(keyguard.isKeyguardLocked)
                 "unlock" -> unlock(result)
                 "allow" -> allow(call.arguments as String, result)
                 "contacts" -> result.success(contacts())
@@ -72,10 +74,7 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
             )
             // Başka arama uygulamaları da kuruluyken "hangisiyle" penceresi çıkmasın.
             "call" -> telecom.placeCall(tel(call.arguments as String), null)
-            "dial" -> start(
-                Intent(Intent.ACTION_DIAL, tel(call.arguments as String))
-                    .setPackage(telecom.defaultDialerPackage),
-            )
+            "dial" -> dialEmergency(tel(call.arguments as String))
             "sms" -> start(
                 Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", call.argument("number"), null))
                     .putExtra("sms_body", call.argument<String>("text"))
@@ -125,6 +124,31 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
         return null
     }
 
+    /**
+     * Numarayı yazıp çevirme ekranını açar. Kilitliyken normal çevirme ekranı kilidin
+     * arkasında kalır; kilit ekranındaki "Acil arama" ekranı ise kilit açmadan görünür.
+     * Samsung o ekrana numarayı yazmaz; kullanıcı kendisi tuşlar.
+     */
+    private fun dialEmergency(number: Uri) {
+        if (keyguard.isKeyguardLocked) {
+            // Belgelenmemiş bir ekran; yalnızca telefonun kendi uygulamasına güvenilir.
+            val emergency = Intent(ACTION_EMERGENCY_DIAL, number)
+            val screen = activity.packageManager
+                .queryIntentActivities(emergency, PackageManager.MATCH_SYSTEM_ONLY)
+                .firstOrNull()?.activityInfo
+            if (screen != null) {
+                try {
+                    return start(emergency.setClassName(screen.packageName, screen.name))
+                } catch (e: RuntimeException) {
+                    Log.w("Yako", "Acil arama ekranı açılamadı", e)
+                }
+            }
+        }
+        start(Intent(Intent.ACTION_DIAL, number).setPackage(telecom.defaultDialerPackage))
+    }
+
+    private val keyguard get() = activity.getSystemService(KeyguardManager::class.java)
+
     private val telecom get() = activity.getSystemService(TelecomManager::class.java)
 
     // Küçük sayılar Dart'tan Int olarak gelebilir.
@@ -167,7 +191,6 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
 
     /** Kilitliyken başkası arama yapamasın, rehbere bakamasın: önce kilit açılır. */
     private fun unlock(result: MethodChannel.Result) {
-        val keyguard = activity.getSystemService(KeyguardManager::class.java)
         if (!keyguard.isKeyguardLocked) return result.success(true)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return result.success(false)
         keyguard.requestDismissKeyguard(
@@ -236,5 +259,6 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
 
     private companion object {
         const val REQUEST = 4103
+        const val ACTION_EMERGENCY_DIAL = "com.android.phone.EmergencyDialer.DIAL"
     }
 }

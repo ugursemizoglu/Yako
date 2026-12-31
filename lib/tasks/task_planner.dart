@@ -66,6 +66,12 @@ class TaskPlanner {
 
   static const _emergency = {'112', '110', '155', '156', '177'};
 
+  /// [who] acil bir numaraysa yalnızca rakamları, değilse null.
+  static String? _emergencyNumber(String who) {
+    final digits = who.replaceAll(RegExp(r'\D'), '');
+    return _emergency.contains(digits) ? digits : null;
+  }
+
   static const specs = [
     ToolSpec(
       'alarm_kur',
@@ -204,9 +210,12 @@ class TaskPlanner {
     ),
   ];
 
-  /// Bunların dışındaki işler kilitli telefonda yapılmaz.
-  bool needsUnlock(ToolCall call) =>
-      !const {'hatirlatma_kur', 'kapat', 'dinlen'}.contains(call.name);
+  /// Bunların ve acil aramanın dışındaki işler kilitli telefonda yapılmaz.
+  bool needsUnlock(ToolCall call) => switch (call.name) {
+    'hatirlatma_kur' || 'kapat' || 'dinlen' => false,
+    'ara' => _emergencyNumber('${call.args['kisi']}') == null,
+    _ => true,
+  };
 
   Future<TaskPlan> plan(ToolCall call) {
     final args = _Args(call.args);
@@ -351,10 +360,12 @@ class TaskPlanner {
 
   Future<TaskPlan> _call(_Args args) async {
     final who = args.need('kisi', 'Kimi arayacağımı anlayamadım.');
-    if (_emergency.contains(who.replaceAll(RegExp(r'\D'), ''))) {
+    if (_emergencyNumber(who) case final number?) {
       // Android acil numaraları uygulamalara aratmaz; zaman da kaybettirme.
-      final number = who.replaceAll(RegExp(r'\D'), '');
       return TaskPlan(
+        before: await phone.locked()
+            ? '$number numarasını tuşla ve ara.'
+            : null,
         run: () => phone.dial(number),
         result: '$number çevirme ekranında, aramayı kullanıcı başlatacak',
       );
@@ -474,6 +485,21 @@ class TaskPlanner {
       result: '${app.name} açıldı',
     );
   }
+}
+
+final _address = RegExp(r'^(hey )?(yako|yakamoz) | (yako|yakamoz)$');
+final _call112 = RegExp(r'^(112|1 1 2|yuz on iki|bir bir iki) ?(yi|i)? ara$');
+
+/// Yapay zekaya sormadan yapılan komutlar. Yalnızca sözün tamamı komutsa
+/// tanınır; "fırını kapat" veya "112'yi arama" komut değildir.
+ToolCall? localCommand(String text) {
+  final words = fold(text).replaceAll(_address, '');
+  if (_call112.hasMatch(words)) return const ToolCall('ara', {'kisi': '112'});
+  return switch (words) {
+    'kapat' => const ToolCall('kapat', {}),
+    'dinlen' || 'kendini dinlenmeye al' => const ToolCall('dinlen', {}),
+    _ => null,
+  };
 }
 
 /// Yapay zekadan gelen, türüne güvenilmeyen değerler.

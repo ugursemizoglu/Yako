@@ -28,7 +28,7 @@ import kotlin.concurrent.thread
  * Ses yalnızca bellekte işlenir; kaydedilmez ve telefondan çıkmaz.
  *
  * Android mikrofonlu hizmeti yalnızca uygulama öndeyken başlatmaya izin verir; bu
- * yüzden hizmet uygulama açılınca başlar, mikrofonu ise uygulama gizlenince alır.
+ * yüzden hizmet uygulama açılınca (veya [offerAfterBoot] bildirimine dokununca) başlar, mikrofonu ise uygulama gizlenince alır.
  */
 class WakeService : Service() {
     @Volatile
@@ -175,6 +175,7 @@ class WakeService : Service() {
         private const val TAG = "HeyYako"
         private const val ACTION_DISABLE = "yako.wake.DISABLE"
         private const val CHANNEL = "hey_yako"
+        private const val BOOT_CHANNEL = "hey_yako_acilis"
         private const val NOTIFICATION = 1
         private const val RETRY_MS = 2000L
         private const val OPEN_WAIT_MS = 5000L
@@ -231,6 +232,39 @@ class WakeService : Service() {
             } else {
                 context.startService(service(context))
             }
+        }
+
+        /**
+         * Telefon açılınca Android mikrofonlu hizmeti kendiliğinden başlatmaz, ama
+         * bildirime dokununca başlatır. Hizmetin bildirimi bunun yerine geçer.
+         */
+        fun offerAfterBoot(context: Context) {
+            if (!isEnabled(context) || !hasMic(context)) return
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val flags = PendingIntent.FLAG_IMMUTABLE
+            val builder: Notification.Builder
+            val start: PendingIntent
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        BOOT_CHANNEL, "Telefon açılınca", NotificationManager.IMPORTANCE_DEFAULT,
+                    ),
+                )
+                builder = Notification.Builder(context, BOOT_CHANNEL)
+                start = PendingIntent.getForegroundService(context, 1, service(context), flags)
+            } else {
+                @Suppress("DEPRECATION")
+                builder = Notification.Builder(context)
+                start = PendingIntent.getService(context, 1, service(context), flags)
+            }
+            manager.notify(
+                NOTIFICATION,
+                builder.setSmallIcon(R.drawable.ic_wake)
+                    .setContentTitle("Dokun, Yako beklesin")
+                    .setContentText("Telefon yeniden açıldı. Dokununca \"Hey Yako\" yine çalışır.")
+                    .setContentIntent(start)
+                    .build(),
+            )
         }
 
         private fun service(context: Context) = Intent(context, WakeService::class.java)

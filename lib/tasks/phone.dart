@@ -27,6 +27,8 @@ enum Permit { contacts, call, notify }
 
 /// Telefonda yapılabilen işler (bkz. PhoneBridge.kt).
 abstract interface class PhoneActions {
+  Future<bool> locked();
+
   /// Kilit ekranı açıksa kullanıcıdan kilidi açmasını ister.
   Future<bool> unlock();
   Future<bool> allow(Permit permit);
@@ -43,7 +45,9 @@ abstract interface class PhoneActions {
   );
   Future<void> call(String number);
 
-  /// Numarayı çevirme ekranına yazar, aramayı kullanıcı başlatır.
+  /// Acil numarayı çevirme ekranına yazar, aramayı kullanıcı başlatır. Telefon
+  /// kilitliyse kilidin üstündeki acil arama ekranı açılır; o ekranda
+  /// numara yazılı gelmeyebilir.
   Future<void> dial(String number);
 
   /// Mesajı uygulamasında hazırlar, gönderme tuşuna kullanıcı basar.
@@ -83,6 +87,8 @@ class AndroidPhone implements PhoneActions {
         Entry(name, id),
   ];
 
+  @override
+  Future<bool> locked() async => await _call<bool>('locked') ?? false;
   @override
   Future<bool> unlock() async => await _call<bool>('unlock') ?? false;
   @override

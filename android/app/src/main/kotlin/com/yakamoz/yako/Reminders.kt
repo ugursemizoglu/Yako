@@ -111,6 +111,7 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             Reminders.scheduleAll(context)
+            WakeService.offerAfterBoot(context)
         } else {
             Reminders.fire(context, intent.getIntExtra(ID, -1))
         }

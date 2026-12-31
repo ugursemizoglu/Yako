@@ -51,10 +51,14 @@ class FakeVoice implements Voice {
     String text, {
     required void Function(double) onMouth,
   }) async {
+    if (mute) throw const VoiceException('ses yok');
     spoken.add(text);
     onMouth(0.7);
     await speaking?.future;
   }
+
+  /// Ses hizmeti bozuk mu?
+  bool mute = false;
 
   int releases = 0;
 
@@ -286,6 +290,7 @@ void main() {
     );
     await talk.start();
     expect(talk.notice, contains('anahtar'));
+    expect(voice.spoken.single, contains('anahtar'));
     expect(voice.listens, 0);
     expect(talk.phase, TalkPhase.idle);
   });
@@ -295,6 +300,9 @@ void main() {
     voice.script.add('selam');
     await talk.start();
     expect(talk.notice, 'sınır doldu');
+    expect(voice.spoken, ['sınır doldu']);
+    expect(talk.said, isEmpty);
+    expect(talk.phase, TalkPhase.idle);
 
     provider.answer = () async => 'tamam';
     voice.script.add('selam');
@@ -443,6 +451,54 @@ void main() {
       await pumpEventQueue();
       expect(voice.spoken, ['Kapatıyorum.']);
       expect(phone.done, ['kapat']);
+    });
+
+    for (final (said, done) in [
+      ('Kapat.', ['kapat']),
+      ("112'yi ara", ['çevir 112']),
+    ]) {
+      test('"$said" kilitliyken ve yapay zekasız çalışır', () async {
+        phone.unlocks = false;
+        voice.script.add(said);
+        unawaited(talk.start());
+        await pumpEventQueue();
+        expect(phone.done, done);
+        expect(provider.asked, isEmpty);
+      });
+    }
+
+    test('kilitliyken 112 için ne yapılacağı söylenir', () async {
+      phone.isLocked = true;
+      voice.script.add("112'yi ara");
+      unawaited(talk.start());
+      await pumpEventQueue();
+      expect(voice.spoken, ['112 numarasını tuşla ve ara.']);
+      expect(phone.done, ['çevir 112']);
+    });
+
+    test('ses bozuksa da 112 ekranı açılır', () async {
+      phone.isLocked = true;
+      voice.mute = true;
+      voice.script.add("112'yi ara");
+      unawaited(talk.start());
+      await pumpEventQueue();
+      expect(phone.done, ['çevir 112']);
+    });
+
+    test('dinlen yapay zekasız uyutur', () async {
+      voice.script.add('Yako dinlen');
+      await talk.start();
+      expect(talk.resting, isTrue);
+      expect(provider.asked, isEmpty);
+    });
+
+    test("onay sorusunda 112'yi ara, sorulan kişiyi aratmaz", () async {
+      ask('ara', {'kisi': 'Anne'});
+      voice.script.add("112'yi ara");
+      unawaited(talk.start());
+      await pumpEventQueue();
+      expect(phone.done, ['çevir 112']);
+      expect(voice.spoken, ['Anne aranacak. Onaylıyor musun?']);
     });
 
     test('kilit açılmazsa yapılmaz', () async {

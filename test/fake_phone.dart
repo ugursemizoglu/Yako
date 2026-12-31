@@ -4,6 +4,7 @@ class FakePhone implements PhoneActions {
   final done = <String>[];
   final denied = <Permit>{};
   bool unlocks = true;
+  bool isLocked = false;
   List<Entry> people = const [
     Entry('Ayşe Yılmaz', '0532 111 22 33'),
     Entry('Ayşe Kaya', '+90 533 444 55 66'),
@@ -19,6 +20,8 @@ class FakePhone implements PhoneActions {
     onRun?.call();
   }
 
+  @override
+  Future<bool> locked() async => isLocked;
   @override
   Future<bool> unlock() async => unlocks;
   @override
