@@ -46,3 +46,47 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Gizli bilgiler: anahtarlar, şifreler, imza dosyaları
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.p8
+*.mobileprovision
+key.properties
+local.properties
+google-services.json
+GoogleService-Info.plist
+client_secret*.json
+service-account*.json
+
+# Kişisel veri: rehber, ses kaydı, veritabanı, yedek
+*.vcf
+*.wav
+*.m4a
+*.mp3
+*.ogg
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.ab
+*.bak
+
+# Derleme çıktıları ve hata dökümleri
+*.apk
+*.aab
+*.hprof
+hs_err_pid*
+
+# Kişisel araç ayarları
+.claude/settings.local.json
+CLAUDE.local.md
+.vscode/
+Thumbs.db
