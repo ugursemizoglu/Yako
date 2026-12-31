@@ -33,7 +33,7 @@ her dediğini de onaylamaz. 😏
 | | |
 |---|---|
 | 🎙️ **Düğmesiz sohbet** | Uygulama açıkken konuş, yeter. 30 saniye susarsan veya "dinlen" dersen uykuya dalar. |
-| 👋 **"Hey Yako"** | Uygulama arkadayken veya ekran kilitliyken de uyanır. Bu söz telefonun içinde, internetsiz tanınır. |
+| 👋 **"Hey Yako"** | Uygulama arkadayken veya ekran kilitliyken de uyanır. Bu söz telefonun içinde, internetsiz tanınır. Telefondan yüksek sesle video çalarken duyamayabilir. |
 | 🐟 **Canlı karakter** | 8 hal, göz kırpma ve sesle birlikte oynayan ağız. |
 | 🧭 **Navigasyon** | "Ücretli yoldan mı, ücretsizden mi?" diye sorar, dokunmadan başlatır. |
 | 📞 **Arama** | Kişiyi rehberde bulur, onayını alır, arar. |
