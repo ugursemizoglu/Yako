@@ -40,7 +40,7 @@ her dediğini de onaylamaz. 😏
 | 💬 **Mesaj** | WhatsApp veya SMS mesajını hazırlar, göndermek sende. |
 | ⏰ **Alarm ve hatırlatma** | "10 dakika sonra çayı hatırlat" de, kursun. |
 | 📅 **Takvim** | Etkinliği doldurur, sen kaydedersin. |
-| 📱 **Uygulama aç, "kapat" de** | Uygulamayı açar; "kapat" deyince medyayı durdurup ana ekrana döner. |
+| 📱 **Uygulama aç, "kapat" de** | Uygulamayı açar; "kapat" deyince medyayı durdurup ana ekrana döner. Küçük pencerede oynayan video durur ama pencere ekranda kalabilir. |
 
 ## 🎭 Yako'nun halleri
 
@@ -146,6 +146,7 @@ Testler için: `flutter test`
 - [x] Sesli sohbet
 - [x] Canlı karakter
 - [x] "Hey Yako" ile uyanma
+- [x] Yan tuşla ve bildirimden açılma
 - [ ] Telefon işlerinin tamamlanması *(takvim ve SMS henüz telefonda denenmedi)*
 - [ ] Sesli ve tekrarlayan hatırlatma
 - [ ] Notlar, alışveriş ve iş listesi
