@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import '../lists/lists.dart';
 import '../notes/notes.dart';
 import '../tasks/phone.dart';
 import '../tasks/turkish.dart';
@@ -17,6 +18,7 @@ class Backup {
   Backup({
     required this.phone,
     required this.notes,
+    required this.lists,
     required this.files,
     this.now = DateTime.now,
   });
@@ -25,6 +27,7 @@ class Backup {
 
   final PhoneActions phone;
   final Notes notes;
+  final Lists lists;
   final UserFiles files;
   final DateTime Function() now;
 
@@ -35,6 +38,7 @@ class Backup {
   Future<String?> save() => _guard(() async {
     final reminders = await phone.reminders();
     final allNotes = await notes.all();
+    final open = await lists.open();
     final t = now();
     String two(int n) => n.toString().padLeft(2, '0');
     final saved = await _pick(
@@ -52,12 +56,15 @@ class Backup {
             for (final n in allNotes)
               {'zaman': n.at.toUtc().toIso8601String(), 'metin': n.text},
           ],
+          'listeler': [
+            for (final i in open) {'liste': i.kind.id, 'metin': i.text},
+          ],
         }),
       ),
     );
     return saved
         ? 'Yedek kaydedildi: ${reminders.length} hatırlatma, '
-              '${allNotes.length} not.'
+              '${allNotes.length} not, ${open.length} liste maddesi.'
         : null;
   });
 
@@ -68,8 +75,9 @@ class Backup {
     final json = _read(text);
     // Hepsi denetlenmeden hiçbir şey eklenmez.
     final wanted = _items(json['hatirlatmalar']);
-    // Notlardan önceki sürümün yedeğinde bu bölüm yok.
+    // Eski sürümlerin yedeğinde bu bölümler yok.
     final wantedNotes = _items(json['notlar'] ?? const <Object?>[]);
+    final wantedItems = _listItems(json['listeler'] ?? const <Object?>[]);
 
     final known = {for (final r in await phone.reminders()) (r.at, r.text)};
     final fresh = <_Item>[];
@@ -86,13 +94,14 @@ class Backup {
       );
     }
     if (freshNotes.isNotEmpty) await notes.addAll(freshNotes);
+    final freshItems = await lists.add(wantedItems);
     for (final (at, text) in fresh) {
       await phone.remind(at, text);
     }
     return [
-      fresh.isEmpty && freshNotes.isEmpty
+      fresh.isEmpty && freshNotes.isEmpty && freshItems.isEmpty
           ? 'Yedekte eklenecek yeni bir şey yok.'
-          : '${[if (fresh.isNotEmpty) '${fresh.length} hatırlatma', if (freshNotes.isNotEmpty) '${freshNotes.length} not'].join(' ve ')} geri yüklendi.',
+          : '${joinWords([if (fresh.isNotEmpty) '${fresh.length} hatırlatma', if (freshNotes.isNotEmpty) '${freshNotes.length} not', if (freshItems.isNotEmpty) '${freshItems.length} liste maddesi'])} geri yüklendi.',
       if (late.isNotEmpty)
         'Zamanı geçtiği için eklenmeyen: '
             '${late.map((i) => '${i.$2} (${describeTime(i.$1, now())})').join(', ')}.',
@@ -141,6 +150,20 @@ class Backup {
       throw _broken;
     }
     return json;
+  }
+
+  static List<ListItem> _listItems(Object? items) {
+    if (items is! List) throw _broken;
+    return [
+      for (final item in items)
+        if (item case {'liste': final String list, 'metin': final String text})
+          ListItem(
+            ListKind.of(list) ?? (throw _broken),
+            text.trim().isEmpty ? throw _broken : text,
+          )
+        else
+          throw _broken,
+    ];
   }
 
   static List<_Item> _items(Object? items) {

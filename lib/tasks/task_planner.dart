@@ -1,4 +1,5 @@
 import '../ai/chat_provider.dart';
+import '../lists/lists.dart';
 import '../notes/notes.dart';
 import 'phone.dart';
 import 'turkish.dart';
@@ -60,13 +61,19 @@ class TaskChoice {
 
 /// Yapay zekanın istediği işi denetler ve [TaskPlan]'a çevirir.
 class TaskPlanner {
-  TaskPlanner(this.phone, {required this.notes, this.now = DateTime.now});
+  TaskPlanner(
+    this.phone, {
+    required this.notes,
+    required this.lists,
+    this.now = DateTime.now,
+  });
 
   /// Bir kerede sesli okunan en fazla not.
   static const maxNotesRead = 5;
 
   final PhoneActions phone;
   final Notes notes;
+  final Lists lists;
   final DateTime Function() now;
 
   static const _emergency = {'112', '110', '155', '156', '177'};
@@ -76,6 +83,16 @@ class TaskPlanner {
     final digits = who.replaceAll(RegExp(r'\D'), '');
     return _emergency.contains(digits) ? digits : null;
   }
+
+  static const _listName = {
+    'type': 'string',
+    'enum': ['alisveris', 'is'],
+  };
+  static const _listItems = {
+    'type': 'array',
+    'items': {'type': 'string'},
+    'description': 'Listedeki adları, eksiz',
+  };
 
   static const specs = [
     ToolSpec(
@@ -209,6 +226,59 @@ class TaskPlanner {
       },
     ),
     ToolSpec(
+      'listeye_ekle',
+      'Alışveriş listesine veya iş (yapılacaklar) listesine ekler. "Süt ve '
+          'ekmek alınacak", "listeye yaz" deyince çağır.',
+      {
+        'type': 'object',
+        'properties': {
+          'liste': _listName,
+          'ogeler': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description':
+                'Her şey ayrı öğe, miktarıyla (örnek "iki litre süt")',
+          },
+        },
+        'required': ['liste', 'ogeler'],
+      },
+    ),
+    ToolSpec('listeyi_oku', 'Listede duranları sesli okur.', {
+      'type': 'object',
+      'properties': {'liste': _listName},
+      'required': ['liste'],
+    }),
+    ToolSpec(
+      'listede_isaretle',
+      'Alınan veya yapılan şeyleri listeden düşer. Kullanıcı listedeki bir şey '
+          'için "aldım", "yaptım", "hallettim" deyince çağır.',
+      {
+        'type': 'object',
+        'properties': {
+          'liste': _listName,
+          'ogeler': _listItems,
+          'hepsi': {'type': 'boolean', 'description': '"Hepsini aldım" için'},
+        },
+        'required': ['liste'],
+      },
+    ),
+    ToolSpec(
+      'listeden_cikar',
+      'Vazgeçilen şeyleri listeden siler veya listeyi temizler.',
+      {
+        'type': 'object',
+        'properties': {
+          'liste': _listName,
+          'ogeler': _listItems,
+          'hepsi': {
+            'type': 'boolean',
+            'description': 'Listeyi temizlemek için',
+          },
+        },
+        'required': ['liste'],
+      },
+    ),
+    ToolSpec(
       'takvime_ekle',
       'Takvimde yeni etkinlik ekranını doldurup açar; kullanıcı kaydeder.',
       {
@@ -298,7 +368,11 @@ class TaskPlanner {
 
   /// Bunların ve acil aramanın dışındaki işler kilitli telefonda yapılmaz.
   bool needsUnlock(ToolCall call) => switch (call.name) {
-    'hatirlatma_kur' || 'not_al' || 'kapat' || 'dinlen' => false,
+    'hatirlatma_kur' ||
+    'not_al' ||
+    'listeye_ekle' ||
+    'kapat' ||
+    'dinlen' => false,
     'ara' => _emergencyNumber('${call.args['kisi']}') == null,
     _ => true,
   };
@@ -315,6 +389,10 @@ class TaskPlanner {
       'not_duzelt' => _editNote(args),
       'not_sil' => _deleteNote(args),
       'not_paylas' => _shareNote(args),
+      'listeye_ekle' => _addToList(args),
+      'listeyi_oku' => _readList(args),
+      'listede_isaretle' => _finishItems(args),
+      'listeden_cikar' => _removeItems(args),
       'takvime_ekle' => _event(args),
       'ara' => _call(args),
       'mesaj_yaz' => _message(args),
@@ -535,6 +613,96 @@ class TaskPlanner {
       ? _ended(text)
       : '${text.substring(0, text.lastIndexOf(' ', 90).clamp(40, 90))}…';
 
+  static ListKind _kind(_Args args) =>
+      ListKind.of(args.text('liste')) ??
+      (throw const TaskException('Alışveriş listesi mi, iş listesi mi?'));
+
+  Future<TaskPlan> _addToList(_Args args) async {
+    final kind = _kind(args);
+    final wanted = args.list('ogeler');
+    if (wanted.isEmpty) {
+      throw const TaskException('Listeye ne yazacağımı anlayamadım.');
+    }
+    final had = await lists.open(kind);
+    final items = [for (final text in wanted) ListItem(kind, text)];
+    final fresh = [
+      for (final i in items)
+        if (!had.any(i.sameAs)) i.text,
+    ];
+    final old = [
+      for (final i in items)
+        if (had.any(i.sameAs)) i.text,
+    ];
+    final said = [
+      if (fresh.isNotEmpty)
+        '${kind.title} listene ekledim: ${joinWords(fresh)}.',
+      if (old.isNotEmpty) '${joinWords(old)} zaten listede.',
+    ].join(' ');
+    return TaskPlan(run: () => lists.add(items), after: said, result: said);
+  }
+
+  Future<TaskPlan> _readList(_Args args) async {
+    final kind = _kind(args);
+    final items = await lists.open(kind);
+    final said = items.isEmpty
+        ? '${kind.title} listen boş.'
+        : '${kind.title} listende ${items.length} şey var: '
+              '${joinWords(items.map((i) => i.text))}.';
+    return TaskPlan(after: said, result: said);
+  }
+
+  Future<TaskPlan> _finishItems(_Args args) async {
+    final (found, missing) = await _findItems(args);
+    final left = (await lists.open(_kind(args))).length - found.length;
+    final said =
+        '${joinWords(found.map((i) => i.text))} tamam. '
+        '${left == 0 ? 'Liste bitti!' : 'Geriye $left şey kaldı.'}$missing';
+    return TaskPlan(
+      run: () => lists.finish(found, now()),
+      after: said,
+      result: said,
+    );
+  }
+
+  Future<TaskPlan> _removeItems(_Args args) async {
+    final (found, missing) = await _findItems(args);
+    final names = joinWords(found.map((i) => i.text));
+    final said = 'Listeden çıkardım: $names.$missing';
+    return TaskPlan(
+      confirm: found.length > 1 ? 'Listeden şunları sileyim mi: $names?' : null,
+      run: () => lists.remove(found),
+      after: said,
+      result: said,
+    );
+  }
+
+  /// İstenen öğeler ve listede bulunmayanlar için söylenecek cümle.
+  Future<(List<ListItem>, String)> _findItems(_Args args) async {
+    final kind = _kind(args);
+    final open = await lists.open(kind);
+    if (open.isEmpty) throw TaskException('${kind.title} listen zaten boş.');
+    if (args.flag('hepsi')) return (open, '');
+    final wanted = args.list('ogeler');
+    if (wanted.isEmpty) {
+      throw const TaskException('Listeden hangisini dediğini anlayamadım.');
+    }
+    final found = <ListItem>{};
+    final missing = <String>[];
+    for (final name in wanted) {
+      final matches = namedItems(name, open, (i) => i.text);
+      if (matches.length > 1) {
+        throw TaskException(
+          '$name için listede ${joinWords(matches.map((i) => i.text))} var. '
+          'Hangisi?',
+        );
+      }
+      matches.isEmpty ? missing.add(name) : found.add(matches.single);
+    }
+    final note = missing.isEmpty ? '' : ' ${joinWords(missing)} listede yok.';
+    if (found.isEmpty) throw TaskException(note.trim());
+    return (found.toList(), note);
+  }
+
   Future<TaskPlan> _event(_Args args) async {
     final title = args.need('baslik', 'Takvime ne ekleyeceğimi anlayamadım.');
     final start = args.time('baslangic');
@@ -717,10 +885,16 @@ class _Args {
     _ => null,
   };
 
-  List<String> list(String key) => switch (_map[key]) {
-    final List<dynamic> l => [for (final e in l) '$e'],
-    _ => const [],
-  };
+  bool flag(String key) => _map[key] == true || _map[key] == 'true';
+
+  List<String> list(String key) => [
+    for (final e in switch (_map[key]) {
+      final List<dynamic> l => l,
+      final String s => s.split(','),
+      _ => const <dynamic>[],
+    })
+      if ('$e'.trim().isNotEmpty) '$e'.trim(),
+  ];
 
   /// Saat dilimi yazılmışsa atılır; model hep yerel saati kasteder.
   DateTime? time(String key) => DateTime.tryParse(

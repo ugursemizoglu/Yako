@@ -40,6 +40,7 @@ her dediğini de onaylamaz. 😏
 | 💬 **Mesaj** | WhatsApp veya SMS mesajını hazırlar, göndermek sende. |
 | ⏰ **Alarm ve hatırlatma** | "10 dakika sonra çayı hatırlat" de, kursun. Sesli hatırlatır; "tamam" veya "ertele" diyene kadar 2 dakikada bir, en fazla 5 kez söyler. Telefon sessizdeyse yalnızca titrer. |
 | 📝 **Not** | "Not al, anahtarı çekmeceye koydum" de; sonra "anahtarı nereye koymuştum?" diye sor. Okur, arar, düzeltir, siler. Samsung Notes'a da gönderebilir. |
+| 🛒 **Alışveriş ve iş listesi** | "Süt ve ekmek alınacak" de, yazsın; "sütü aldım" de, listeden düşsün. |
 | 📅 **Takvim** | Etkinliği doldurur, sen kaydedersin. |
 | 📱 **Uygulama aç, "kapat" de** | Uygulamayı açar; "kapat" deyince medyayı durdurup ana ekrana döner. Küçük pencerede oynayan video durur ama pencere ekranda kalabilir. |
 
@@ -109,7 +110,7 @@ Hepsi kodla çizilir, resim dosyası kullanılmaz: [`yako_painter.dart`](lib/cha
 - **Sohbet ederken** sesin telefonun konuşma tanıma hizmetiyle yazıya çevrilir, yazı da
   cevap için Google Gemini'ye gider. Ücretsiz kullanımda Google bu konuşmaları ürünlerini
   geliştirmek için kullanabilir; çok özel bilgileri söyleme.
-- **Notların** telefonunda durur. Ama not alırken ve okurken söylenenler, sohbetin parçası
+- **Notların ve listelerin** telefonunda durur. Ama eklerken ve okurken söylenenler, sohbetin parçası
   olduğu için Gemini'ye de gider; şifre gibi şeyleri not aldırma.
 - **Arama ve mesaj** her zaman senin onayını bekler.
 
@@ -154,7 +155,7 @@ Testler için: `flutter test`
 - [x] Sesli ve tekrarlayan hatırlatma
 - [x] Yedek alma ve geri yükleme
 - [x] Notlar
-- [ ] Alışveriş ve iş listesi
+- [x] Alışveriş ve iş listesi
 - [ ] Hafıza: hatırlasın, "bunu unut" deyince silsin
 - [ ] Sabah özeti
 - [ ] DeepSeek ve yerel Ollama desteği

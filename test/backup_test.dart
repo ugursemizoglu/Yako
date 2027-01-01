@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yako/backup/backup.dart';
+import 'package:yako/lists/lists.dart';
 import 'package:yako/notes/notes.dart';
 import 'package:yako/tasks/phone.dart';
 
@@ -12,6 +13,7 @@ void main() {
   late FakeFiles files;
   late Backup backup;
   late Notes notes;
+  late Lists lists;
   var now = DateTime(2027, 1, 1, 12);
 
   setUp(() {
@@ -19,7 +21,14 @@ void main() {
     phone = FakePhone();
     files = FakeFiles();
     notes = Notes(FakeStore());
-    backup = Backup(phone: phone, notes: notes, files: files, now: () => now);
+    lists = Lists(FakeStore());
+    backup = Backup(
+      phone: phone,
+      notes: notes,
+      lists: lists,
+      files: files,
+      now: () => now,
+    );
   });
 
   test('yedek alınır ve başka telefona yüklenir', () async {
@@ -27,7 +36,10 @@ void main() {
       Reminder(4, DateTime(2027, 1, 1, 18), 'Çay "demle"\nve iç'),
       Reminder(5, DateTime(2027, 1, 3, 9), 'İlaç'),
     ];
-    expect(await backup.save(), 'Yedek kaydedildi: 2 hatırlatma, 0 not.');
+    expect(
+      await backup.save(),
+      'Yedek kaydedildi: 2 hatırlatma, 0 not, 0 liste maddesi.',
+    );
     expect(files.name, 'yako-yedek-2027-01-01.json');
 
     phone.waiting = [];
@@ -58,6 +70,18 @@ void main() {
       'Süt bitti',
     ]);
     expect(await backup.restore(), contains('yeni bir şey yok'));
+  });
+
+  test('listelerde duranlar yedeğe girer', () async {
+    await lists.add(const [
+      ListItem(ListKind.shopping, 'süt'),
+      ListItem(ListKind.todo, 'fatura'),
+      ListItem(ListKind.shopping, 'ekmek'),
+    ]);
+    await backup.save();
+    await lists.remove(await lists.open(ListKind.shopping));
+    expect(await backup.restore(), '2 liste maddesi geri yüklendi.');
+    expect(await lists.open(), hasLength(3));
   });
 
   test('notlardan önceki yedek de açılır', () async {

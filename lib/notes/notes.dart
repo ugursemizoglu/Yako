@@ -1,8 +1,3 @@
-import 'dart:convert';
-
-import 'package:flutter/services.dart';
-
-import '../tasks/phone.dart';
 import 'store.dart';
 
 class Note {
@@ -17,34 +12,18 @@ class Note {
 
 /// Kullanıcının notları; yalnızca cihazda saklanır.
 class Notes {
-  Notes(this._store);
+  Notes(Store store) : _file = JsonFile(store, 'notlar', 'Not');
 
-  static const _file = 'notlar';
+  final JsonFile _file;
 
-  final Store _store;
-
-  /// Eskiden yeniye. Dosya okunamıyorsa hata verir; boş sayılsaydı ilk yeni not
-  /// eskilerin üzerine yazılırdı.
-  Future<List<Note>> all() async {
-    try {
-      final text = await _store.read(_file);
-      if (text == null) return [];
-      return [
-        for (final item in jsonDecode(text) as List<dynamic>)
-          Note(
-            item['id'] as int,
-            DateTime.fromMillisecondsSinceEpoch(item['at'] as int),
-            item['text'] as String,
-          ),
-      ]..sort((a, b) => a.at.compareTo(b.at));
-    } on PlatformException {
-      throw const TaskException('Notlarıma ulaşamadım.');
-    } on FormatException {
-      throw const TaskException('Not dosyam bozulmuş, okuyamıyorum.');
-    } on TypeError {
-      throw const TaskException('Not dosyam bozulmuş, okuyamıyorum.');
-    }
-  }
+  /// Eskiden yeniye.
+  Future<List<Note>> all() async => (await _file.read(
+    (item) => Note(
+      item['id'] as int,
+      DateTime.fromMillisecondsSinceEpoch(item['at'] as int),
+      item['text'] as String,
+    ),
+  ))..sort((a, b) => a.at.compareTo(b.at));
 
   Future<void> add(DateTime at, String text) => addAll([(at, text)]);
 
@@ -66,17 +45,8 @@ class Notes {
       if (n.id != id) n,
   ]);
 
-  Future<void> _save(List<Note> notes) async {
-    try {
-      await _store.write(
-        _file,
-        jsonEncode([
-          for (final n in notes)
-            {'id': n.id, 'at': n.at.millisecondsSinceEpoch, 'text': n.text},
-        ]),
-      );
-    } on PlatformException {
-      throw const TaskException('Notu kaydedemedim. Telefonda yer var mı?');
-    }
-  }
+  Future<void> _save(List<Note> notes) => _file.write([
+    for (final n in notes)
+      {'id': n.id, 'at': n.at.millisecondsSinceEpoch, 'text': n.text},
+  ]);
 }

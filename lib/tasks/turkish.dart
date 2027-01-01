@@ -33,6 +33,13 @@ String describeTime(DateTime t, DateTime now) {
   return '$day ${clock(t)}';
 }
 
+/// "süt", "süt ve ekmek", "süt, ekmek ve peynir"
+String joinWords(Iterable<String> words) {
+  final list = words.toList();
+  if (list.length < 2) return list.join();
+  return '${list.take(list.length - 1).join(', ')} ve ${list.last}';
+}
+
 /// Karşılaştırma için sadeleştirir: "Çiğdem IŞIK" -> "cigdem isik".
 String fold(String text) {
   const from = 'çğıöşüâîû';
@@ -86,6 +93,39 @@ List<T> bestMatches<T>(
   return found;
 }
 
+/// Kısa sözler ("su", "süt") karışmasın diye en az üç harf ortak olmalı.
+bool _sameStem(String a, String b) {
+  if (a == b) return true;
+  final short = a.length < b.length ? a.length : b.length;
+  if (short < 3) return false;
+  final shared = short < 5 ? 3 : 4;
+  return a.startsWith(b.substring(0, shared));
+}
+
+/// Listedeki adı [query] olan öğeler. "Sütü" denince "badem sütü" değil "süt"
+/// gelir; "ekmek" denince listede yalnızca "iki ekmek" varsa o gelir.
+List<T> namedItems<T>(
+  String query,
+  Iterable<T> items,
+  String Function(T) textOf,
+) {
+  final words = fold(query).split(' ');
+  final same = [
+    for (final item in items)
+      if (fold(textOf(item)) == words.join(' ')) item,
+  ];
+  if (same.isNotEmpty) return same;
+  final near = <T>[];
+  for (final item in items) {
+    final parts = fold(textOf(item)).split(' ');
+    if (parts.length == words.length &&
+        words.indexed.every((w) => _sameStem(w.$2, parts[w.$1]))) {
+      near.add(item);
+    }
+  }
+  return near.isNotEmpty ? near : similarTexts(query, items, textOf);
+}
+
 /// Metni [query] ile en çok uyuşanlar. Ekler farklı olabilir: "su içmeyi" ile
 /// "su iç", "ekmeği" ile "ekmek al" uyuşur.
 List<T> similarTexts<T>(
@@ -105,20 +145,12 @@ List<T> similarTexts<T>(
   ];
   if (exact.isNotEmpty) return exact;
 
-  // Kısa sözler ("su", "süt") karışmasın diye en az üç harf ortak olmalı.
-  bool sameStem(String a, String b) =>
-      a == b ||
-      (a.length > 2 &&
-          b.length > 2 &&
-          a.startsWith(b.substring(0, 3)) &&
-          (a.length < 5 || b.length < 5 || a.startsWith(b.substring(0, 4))));
-
   // Sözün en az yarısı uyuşmalı.
   var best = (words.length + 1) ~/ 2;
   final found = <T>[];
   for (final item in items) {
     final parts = fold(textOf(item)).split(' ');
-    final score = words.where((w) => parts.any((p) => sameStem(w, p))).length;
+    final score = words.where((w) => parts.any((p) => _sameStem(w, p))).length;
     if (score < best) continue;
     if (score > best) found.clear();
     best = score;

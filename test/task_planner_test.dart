@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yako/ai/chat_provider.dart';
+import 'package:yako/lists/lists.dart';
 import 'package:yako/notes/notes.dart';
 import 'package:yako/tasks/phone.dart';
 import 'package:yako/tasks/task_planner.dart';
@@ -39,6 +40,7 @@ void main() {
     planner = TaskPlanner(
       phone,
       notes: Notes(FakeStore()),
+      lists: Lists(FakeStore()),
       now: () => DateTime(2026, 12, 31, 21, 30),
     );
   });
@@ -301,6 +303,93 @@ void main() {
         throwsA(isA<TaskException>()),
       );
       expect(store.files['notlar'], '[{"id":1,');
+    });
+  });
+
+  group('listeler', () {
+    Future<List<String>> shopping() async => [
+      for (final i in await planner.lists.open(ListKind.shopping)) i.text,
+    ];
+    Future<TaskPlan> shop(String name, [Map<String, dynamic>? args]) =>
+        run(name, {'liste': 'alisveris', ...?args});
+
+    setUp(
+      () => shop('listeye_ekle', {
+        'ogeler': ['süt', 'badem sütü', 'iki ekmek'],
+      }),
+    );
+
+    test('ekler, var olanı çoğaltmaz, kilitliyken de ekler', () async {
+      const call = ToolCall('listeye_ekle', {});
+      expect(planner.needsUnlock(call), isFalse);
+      expect(planner.needsUnlock(const ToolCall('listeyi_oku', {})), isTrue);
+      final plan = await shop('listeye_ekle', {
+        'ogeler': ['Süt', 'peynir'],
+      });
+      expect(
+        plan.after,
+        'Alışveriş listene ekledim: peynir. Süt zaten listede.',
+      );
+      expect(await shopping(), ['süt', 'badem sütü', 'iki ekmek', 'peynir']);
+    });
+
+    test('okur, listeler karışmaz', () async {
+      expect(
+        (await shop('listeyi_oku')).after,
+        'Alışveriş listende 3 şey var: süt, badem sütü ve iki ekmek.',
+      );
+      expect(
+        (await run('listeyi_oku', {'liste': 'is'})).after,
+        'İş listen boş.',
+      );
+    });
+
+    test('alınanlar düşer, olmayan söylenir', () async {
+      final plan = await shop('listede_isaretle', {
+        'ogeler': ['sütü', 'ekmek', 'çay'],
+      });
+      expect(
+        plan.after,
+        'süt ve iki ekmek tamam. Geriye 1 şey kaldı. çay listede yok.',
+      );
+      expect(await shopping(), ['badem sütü']);
+      expect(
+        (await shop('listede_isaretle', {'hepsi': true})).after,
+        contains('Liste bitti!'),
+      );
+      // Biten yeniden eklenebilir.
+      await shop('listeye_ekle', {
+        'ogeler': ['süt'],
+      });
+      expect(await shopping(), ['süt']);
+    });
+
+    test('belirsizse sorar, hiçbir şey düşmez', () async {
+      await shop('listeye_ekle', {
+        'ogeler': ['soya sütü'],
+      });
+      await shop('listeden_cikar', {
+        'ogeler': ['süt'],
+      });
+      await expectLater(
+        shop('listede_isaretle', {
+          'ogeler': ['süt'],
+        }),
+        failsWith('Hangisi'),
+      );
+      expect(await shopping(), hasLength(3));
+    });
+
+    test('temizlemek onay ister, tek öğe istemez', () async {
+      final all = await planner.plan(
+        const ToolCall('listeden_cikar', {'liste': 'alisveris', 'hepsi': true}),
+      );
+      expect(all.confirm, contains('süt'));
+      final one = await shop('listeden_cikar', {
+        'ogeler': ['ekmek'],
+      });
+      expect(one.confirm, isNull);
+      expect(await shopping(), ['süt', 'badem sütü']);
     });
   });
 
