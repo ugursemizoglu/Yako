@@ -99,8 +99,8 @@ class ReminderService : Service() {
 
     private fun answer(id: Int, done: Boolean) {
         hush()
-        current = null // Aşağıdaki silme, bu hizmeti yeniden susturmasın.
-        if (done) Reminders.remove(this, id) else Reminders.snooze(this, id)
+        current = null // Aşağıdaki işlem, bu hizmeti yeniden susturmasın.
+        if (done) Reminders.done(this, id) else Reminders.snooze(this, id)
         say(if (done) "Tamam, kapattım." else "Tamam, 10 dakika sonra yine söylerim.") { next() }
     }
 

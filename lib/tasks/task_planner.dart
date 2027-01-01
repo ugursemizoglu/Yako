@@ -2,6 +2,7 @@ import '../ai/chat_provider.dart';
 import '../lists/lists.dart';
 import '../notes/notes.dart';
 import 'phone.dart';
+import 'repeat.dart';
 import 'turkish.dart';
 
 /// Yapılmaya hazır bir iş ve Yako'nun bu sırada söyleyecekleri.
@@ -125,7 +126,34 @@ class TaskPlanner {
           'metin': {'type': 'string', 'description': 'Hatırlatılacak şey'},
           'zaman': {
             'type': 'string',
-            'description': 'Yerel zaman, örnek 2026-05-14T18:30',
+            'description':
+                'Yerel zaman, örnek 2026-05-14T18:30. Yinelenecekse ilk sefer',
+          },
+          'yineleme': {
+            'type': 'string',
+            'enum': ['aralikli', 'gunluk', 'haftalik', 'aylik'],
+            'description':
+                'Yalnızca yinelenecekse. "İki saatte bir" aralikli, "her gün" '
+                'gunluk, "her salı" veya "hafta içi" haftalik, "her ayın '
+                '15\'i" aylik',
+          },
+          'gunler': {
+            'type': 'array',
+            'description': 'haftalik için',
+            'items': {'type': 'string', 'enum': weekdays},
+          },
+          'ayin_gunu': {'type': 'integer', 'description': 'aylik için, 1-31'},
+          'aralik_dakika': {
+            'type': 'integer',
+            'description': 'aralikli için; iki saat 120',
+          },
+          'saat_araligi': {
+            'type': 'string',
+            'description':
+                'Yalnızca kullanıcı "sekizden yirmiye kadar" gibi iki saat '
+                'söylediyse, iki saatin arasına tire koyarak. Söylemediyse bu '
+                'alanı hiç yazma; '
+                'şu anki saati kullanma',
           },
         },
         'required': ['metin', 'zaman'],
@@ -447,17 +475,26 @@ class TaskPlanner {
 
   Future<TaskPlan> _remind(_Args args) async {
     final text = args.need('metin', 'Neyi hatırlatacağımı anlayamadım.');
+    final repeat = _repeat(args);
     final at = args.time('zaman');
     if (at == null) {
       throw const TaskException('Ne zaman hatırlatacağımı anlayamadım.');
     }
-    if (!at.isAfter(now())) {
+    if (repeat == null && !at.isAfter(now())) {
       throw const TaskException('O saat geçmiş. Ne zaman hatırlatayım?');
     }
     if (!await phone.allow(Permit.notify)) {
       throw const TaskException(
         'Hatırlatabilmem için bildirim izni gerekiyor. Telefonun ayarlarından '
         'Yako uygulamasına izin verebilirsin.',
+      );
+    }
+    if (repeat != null) {
+      final when = repeat.describe(at);
+      return TaskPlan(
+        run: () => phone.remind(at, text, repeat: repeat),
+        after: 'Tamam, hatırlatma kurdum: $text, $when.',
+        result: 'Yinelenen hatırlatma kuruldu: $when, $text',
       );
     }
     final when = describeTime(at, now());
@@ -468,6 +505,52 @@ class TaskPlanner {
     );
   }
 
+  Repeat? _repeat(_Args args) {
+    switch (args.text('yineleme')) {
+      case 'gunluk':
+        return const Repeat.daily();
+      case 'haftalik':
+        final wanted = args.list('gunler').map(fold).toSet();
+        final days = [
+          for (final (i, day) in weekdays.indexed)
+            if (wanted.contains(fold(day))) i + 1,
+        ];
+        if (days.isEmpty) {
+          throw const TaskException('Hangi günler hatırlatayım?');
+        }
+        return Repeat.weekly(days);
+      case 'aylik':
+        final day = args.integer('ayin_gunu') ?? args.time('zaman')?.day ?? 0;
+        if (day < 1 || day > 31) {
+          throw const TaskException('Ayın kaçında hatırlatayım?');
+        }
+        return Repeat.monthly(day);
+      case 'aralikli':
+        final minutes = args.integer('aralik_dakika') ?? 0;
+        if (minutes < Repeat.minMinutes) {
+          throw const TaskException(
+            'En sık ${Repeat.minMinutes} dakikada bir hatırlatabilirim. '
+            'Kaç dakikada bir olsun?',
+          );
+        }
+        final hours = args.text('saat_araligi');
+        if (hours.isEmpty) return Repeat.every(minutes);
+        final match = RegExp(r'^(\d{1,2})(?::\d\d)?\s*-\s*(\d{1,2})(?::\d\d)?$')
+            .firstMatch(hours);
+        final from = int.parse(match?[1] ?? '0');
+        final to = int.parse(match?[2] ?? '0');
+        if (from >= to || to > 23) {
+          throw const TaskException('Hangi saatler arasında hatırlatayım?');
+        }
+        return Repeat.every(minutes, from: from, to: to);
+    }
+    return null;
+  }
+
+  /// "yarın 09:00", "her gün 09:00"
+  String _when(Reminder r) =>
+      r.repeat?.describe(r.at) ?? describeTime(r.at, now());
+
   Future<TaskPlan> _reminders() async {
     final list = await phone.reminders();
     if (list.isEmpty) {
@@ -476,9 +559,7 @@ class TaskPlanner {
         result: 'Hatırlatma yok',
       );
     }
-    final lines = [
-      for (final r in list) '${describeTime(r.at, now())}, ${r.text}',
-    ].join('. ');
+    final lines = [for (final r in list) '${_when(r)}, ${r.text}'].join('. ');
     return TaskPlan(
       after: '${list.length} hatırlatman var. $lines.',
       result: lines,
@@ -497,7 +578,7 @@ class TaskPlanner {
     if (found.length > 1) {
       throw TaskException(
         'Buna uyan ${found.length} hatırlatma var: '
-        '${found.map((r) => '${describeTime(r.at, now())}, ${r.text}').join('; ')}. '
+        '${found.map((r) => '${_when(r)}, ${r.text}').join('; ')}. '
         'Hangisini sileyim?',
       );
     }

@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 
+import 'repeat.dart';
+
 /// Rehberdeki bir kişi ([id] numarası) veya uygulama ([id] paket adı).
 class Entry {
   const Entry(this.name, this.id);
@@ -8,10 +10,13 @@ class Entry {
 }
 
 class Reminder {
-  const Reminder(this.id, this.at, this.text);
+  const Reminder(this.id, this.at, this.text, {this.repeat});
   final int id;
   final DateTime at;
   final String text;
+
+  /// Yineleniyorsa; [at] o zaman sıradaki seferdir.
+  final Repeat? repeat;
 }
 
 /// Kullanıcıya olduğu gibi söylenebilecek Türkçe bir hata.
@@ -64,11 +69,16 @@ abstract interface class PhoneActions {
 
   /// Çalan medyayı durdurur ve ana ekrana döner.
   Future<void> close();
-  Future<void> remind(DateTime at, String text);
+
+  /// [repeat] varsa [at] geçmişte olabilir; telefon ilk uygun zamanı bulur.
+  Future<void> remind(DateTime at, String text, {Repeat? repeat});
   Future<List<Reminder>> reminders();
   Future<void> forget(int id);
 
-  /// Çalan hatırlatmayı 10 dakika erteler. "Tamam" demek [forget] demektir.
+  /// Çalan hatırlatma yapıldı: siler, yineleniyorsa sıradakine geçer.
+  Future<void> finish(int id);
+
+  /// Çalan hatırlatmayı 10 dakika erteler.
   Future<void> snooze(int id);
 
   /// Uygulama ekrandayken bir hatırlatmanın zamanı gelince çağrılır. Sohbet
@@ -159,8 +169,12 @@ class AndroidPhone implements PhoneActions {
   @override
   Future<void> close() => _call<void>('close');
   @override
-  Future<void> remind(DateTime at, String text) =>
-      _call<void>('remind', {'at': at.millisecondsSinceEpoch, 'text': text});
+  Future<void> remind(DateTime at, String text, {Repeat? repeat}) =>
+      _call<void>('remind', {
+        'at': at.millisecondsSinceEpoch,
+        'text': text,
+        'repeat': repeat?.spec,
+      });
 
   @override
   Future<List<Reminder>> reminders() async => [
@@ -170,12 +184,22 @@ class AndroidPhone implements PhoneActions {
 
   static Reminder? _reminder(Object? item) => switch (item) {
     {'id': final int id, 'at': final int at, 'text': final String text} =>
-      Reminder(id, DateTime.fromMillisecondsSinceEpoch(at), text),
+      Reminder(
+        id,
+        DateTime.fromMillisecondsSinceEpoch(at),
+        text,
+        repeat: switch (item) {
+          {'repeat': final String spec} => Repeat.parse(spec),
+          _ => null,
+        },
+      ),
     _ => null,
   };
 
   @override
   Future<void> forget(int id) => _call<void>('forget', id);
+  @override
+  Future<void> finish(int id) => _call<void>('done', id);
   @override
   Future<void> snooze(int id) => _call<void>('snooze', id);
 

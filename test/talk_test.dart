@@ -368,7 +368,7 @@ void main() {
     const question = 'Hatırlatma: su iç. Tamam mı, erteleyeyim mi?';
 
     for (final (answers, done) in [
-      (<Object>['tamam'], 'sil 3'),
+      (<Object>['tamam'], 'tamam 3'),
       (<Object>['ertele'], 'ertele 3'),
       (<Object>['ne', 'on dakika sonra'], 'ertele 3'),
       (<Object>[silence, silence, silence], null),
@@ -398,7 +398,7 @@ void main() {
       await voice.stopSpeaking();
       await pumpEventQueue();
       expect(voice.spoken.take(2), ['merhaba', question]);
-      expect(phone.done, ['sil 3']);
+      expect(phone.done, ['tamam 3']);
     });
 
     test('sohbet yoksa telefona bırakılır', () {

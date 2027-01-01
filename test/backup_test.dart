@@ -3,6 +3,7 @@ import 'package:yako/backup/backup.dart';
 import 'package:yako/lists/lists.dart';
 import 'package:yako/notes/notes.dart';
 import 'package:yako/tasks/phone.dart';
+import 'package:yako/tasks/repeat.dart';
 
 import 'fake_files.dart';
 import 'fake_phone.dart';
@@ -72,6 +73,22 @@ void main() {
     expect(await backup.restore(), contains('yeni bir şey yok'));
   });
 
+  test('yinelenen, zamanı geçse de geri gelir ve çoğalmaz', () async {
+    const daily = Repeat.daily();
+    phone.waiting = [
+      Reminder(1, DateTime(2027, 1, 1, 9), 'ilaç', repeat: daily),
+    ];
+    await backup.save();
+    phone.waiting = [
+      Reminder(1, DateTime(2027, 1, 5, 9), 'ilaç', repeat: daily),
+    ];
+    expect(await backup.restore(), contains('yeni bir şey yok'));
+    phone.waiting = [];
+    now = DateTime(2027, 2, 1);
+    expect(await backup.restore(), '1 hatırlatma geri yüklendi.');
+    expect(phone.done, ['hatırlat 2027-01-01 09:00:00.000 ilaç D']);
+  });
+
   test('listelerde duranlar yedeğe girer', () async {
     await lists.add(const [
       ListItem(ListKind.shopping, 'süt'),
@@ -117,6 +134,12 @@ void main() {
       '{"uygulama":"yako","surum":1,"hatirlatmalar":'
           '[{"zaman":"2030-01-01T00:00:00Z","metin":"a"},'
           '{"zaman":"yarın","metin":"b"}]}',
+      'bozuk',
+    ),
+    (
+      'bozuk yineleme',
+      '{"uygulama":"yako","surum":1,"hatirlatmalar":'
+          '[{"zaman":"2030-01-01T00:00:00Z","metin":"a","yineleme":"H:1:0:23"}]}',
       'bozuk',
     ),
     (

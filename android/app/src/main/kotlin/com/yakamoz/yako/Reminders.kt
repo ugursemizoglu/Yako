@@ -19,16 +19,24 @@ import org.json.JSONObject
 /**
  * Hatırlatmaları cihazda saklar. Zamanı gelince bildirim gösterir ve söyletir; "tamam"
  * veya "ertele" cevabı gelene kadar saklar, [GAP_MS] arayla en fazla [ROUNDS] kez söyler.
+ * Yinelenen hatırlatma cevaptan sonra silinmez, sıradaki zamanına geçer.
  */
 object Reminders {
-    /** [next] sıradaki söyleme zamanı, [rounds] kaç kez söylendiği. */
+    /**
+     * [next] sıradaki söyleme zamanı, [rounds] kaç kez söylendiği, [repeat] yineleniyorsa
+     * [Repeat] yazılışı. Yinelenende [at] ertelense de asıl zamandır.
+     */
     data class Reminder(
         val id: Int,
         val at: Long,
         val text: String,
         val next: Long = at,
         val rounds: Int = 0,
-    )
+        val repeat: String? = null,
+    ) {
+        /** Cevaplanmasa da sıradaki yineleme çalmalı. */
+        val ringsAgain get() = rounds < ROUNDS || repeat != null
+    }
 
     private const val ROUNDS = 5
     private const val GAP_MS = 2 * 60_000L
@@ -62,6 +70,7 @@ object Reminders {
             Reminder(
                 item.getInt("id"), at, item.getString("text"),
                 item.optLong("next", at), item.optInt("rounds"),
+                if (item.has("repeat")) item.getString("repeat") else null,
             )
         }.sortedBy { it.at }
     }
@@ -69,14 +78,26 @@ object Reminders {
     fun find(context: Context, id: Int) = all(context).find { it.id == id }
 
     @Synchronized
-    fun add(context: Context, at: Long, text: String) {
+    fun add(context: Context, at: Long, text: String, repeat: String?) {
         val list = all(context)
-        val reminder = Reminder((list.maxOfOrNull { it.id } ?: 0) + 1, at, text)
+        val first = Repeat.parse(repeat)?.first(at, System.currentTimeMillis()) ?: at
+        val id = (list.maxOfOrNull { it.id } ?: 0) + 1
+        val reminder = Reminder(id, first, text, repeat = repeat)
         save(context, list + reminder)
         schedule(context, reminder)
     }
 
-    /** "Tamam" dendi veya hatırlatma silindi. */
+    /** "Tamam" dendi. */
+    @Synchronized
+    fun done(context: Context, id: Int) {
+        val old = find(context, id) ?: return
+        val repeat = Repeat.parse(old.repeat) ?: return remove(context, id)
+        val at = repeat.first(old.at, System.currentTimeMillis())
+        schedule(context, update(context, old.copy(at = at, next = at, rounds = 0)))
+        clear(context, id)
+    }
+
+    /** Hatırlatma silindi; yineleniyorsa bir daha çalmaz. */
     @Synchronized
     fun remove(context: Context, id: Int) {
         alarms(context).cancel(pending(context, id))
@@ -89,32 +110,39 @@ object Reminders {
     fun snooze(context: Context, id: Int) {
         val old = find(context, id) ?: return
         val at = System.currentTimeMillis() + SNOOZE_MS
-        update(context, Reminder(id, at, old.text)).also { schedule(context, it) }
+        val later = old.copy(at = if (old.repeat == null) at else old.at, next = at, rounds = 0)
+        schedule(context, update(context, later))
         clear(context, id)
     }
 
     /** Uygulama zorla durdurulunca Android zamanlamaları siler; açılınca yeniden kurulur. */
     fun scheduleAll(context: Context) =
-        all(context).filter { it.rounds < ROUNDS }.forEach { schedule(context, it) }
+        all(context).filter { it.ringsAgain }.forEach { schedule(context, it) }
 
     /** Telefon yeniden başlayınca zamanlamalar ve bildirimler silinir. */
     fun restore(context: Context) {
         val soonest = System.currentTimeMillis() + BOOT_DELAY_MS
         all(context).forEach {
             if (it.rounds > 0) show(context, it)
-            if (it.rounds < ROUNDS) schedule(context, it, maxOf(it.next, soonest))
+            if (it.ringsAgain) schedule(context, it, maxOf(it.next, soonest))
         }
     }
 
     @Synchronized
     fun fire(context: Context, id: Int) {
-        val old = find(context, id) ?: return
+        var old = find(context, id) ?: return
+        val now = System.currentTimeMillis()
+        val repeat = Repeat.parse(old.repeat)
+        if (repeat != null) {
+            // Önceki cevapsız kalmış olabilir; yeni yineleme baştan sayılır.
+            val latest = repeat.latest(old.at, now)
+            if (latest != old.at) old = old.copy(at = latest, rounds = 0)
+        }
         if (old.rounds >= ROUNDS) return
-        val reminder = update(
-            context,
-            old.copy(next = System.currentTimeMillis() + GAP_MS, rounds = old.rounds + 1),
-        )
-        if (reminder.rounds < ROUNDS) schedule(context, reminder)
+        val rounds = old.rounds + 1
+        val next = if (rounds < ROUNDS) now + GAP_MS else repeat?.next(old.at) ?: now
+        val reminder = update(context, old.copy(next = next, rounds = rounds))
+        if (reminder.ringsAgain) schedule(context, reminder)
         show(context, reminder)
         if (isQuiet(context)) return vibrate(context)
         val talk = onDue
@@ -202,7 +230,8 @@ object Reminders {
         list.forEach {
             json.put(
                 JSONObject().put("id", it.id).put("at", it.at).put("text", it.text)
-                    .put("next", it.next).put("rounds", it.rounds),
+                    .put("next", it.next).put("rounds", it.rounds)
+                    .putOpt("repeat", it.repeat),
             )
         }
         prefs(context).edit().putString(KEY, json.toString()).commit()
@@ -237,7 +266,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 Reminders.restore(context)
                 WakeService.offerAfterBoot(context)
             }
-            DONE -> Reminders.remove(context, id)
+            DONE -> Reminders.done(context, id)
             SNOOZE -> Reminders.snooze(context, id)
             else -> Reminders.fire(context, id)
         }

@@ -195,7 +195,7 @@ class TalkController extends ChangeNotifier {
     if (answer == null || session != _session) return;
     try {
       final phone = planner.phone;
-      await (answer ? phone.forget(reminder.id) : phone.snooze(reminder.id));
+      await (answer ? phone.finish(reminder.id) : phone.snooze(reminder.id));
       await _say(
         answer ? 'Tamam, kapattım.' : 'Tamam, 10 dakika sonra yine söylerim.',
         session,

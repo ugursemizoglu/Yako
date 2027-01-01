@@ -38,7 +38,7 @@ her dediğini de onaylamaz. 😏
 | 🧭 **Navigasyon** | "Ücretli yoldan mı, ücretsizden mi?" diye sorar, dokunmadan başlatır. |
 | 📞 **Arama** | Kişiyi rehberde bulur, onayını alır, arar. |
 | 💬 **Mesaj** | WhatsApp veya SMS mesajını hazırlar, göndermek sende. |
-| ⏰ **Alarm ve hatırlatma** | "10 dakika sonra çayı hatırlat" de, kursun. Sesli hatırlatır; "tamam" veya "ertele" diyene kadar 2 dakikada bir, en fazla 5 kez söyler. Telefon sessizdeyse yalnızca titrer. |
+| ⏰ **Alarm ve hatırlatma** | "10 dakika sonra çayı hatırlat" de, kursun. Sesli hatırlatır; "tamam" veya "ertele" diyene kadar 2 dakikada bir, en fazla 5 kez söyler. Telefon sessizdeyse yalnızca titrer. "Her gün dokuzda ilacımı", "iki saatte bir su içmemi hatırlat" da olur. |
 | 📝 **Not** | "Not al, anahtarı çekmeceye koydum" de; sonra "anahtarı nereye koymuştum?" diye sor. Okur, arar, düzeltir, siler. Samsung Notes'a da gönderebilir. |
 | 🛒 **Alışveriş ve iş listesi** | "Süt ve ekmek alınacak" de, yazsın; "sütü aldım" de, listeden düşsün. |
 | 📅 **Takvim** | Etkinliği doldurur, sen kaydedersin. |
@@ -156,6 +156,7 @@ Testler için: `flutter test`
 - [x] Yedek alma ve geri yükleme
 - [x] Notlar
 - [x] Alışveriş ve iş listesi
+- [x] Yinelenen hatırlatma
 - [ ] Hafıza: hatırlasın, "bunu unut" deyince silsin
 - [ ] Sabah özeti
 - [ ] DeepSeek ve yerel Ollama desteği

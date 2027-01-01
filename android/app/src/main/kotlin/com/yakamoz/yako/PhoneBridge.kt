@@ -126,8 +126,11 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
             )
             // Samsung Notes notlarını okutmaz, yalnızca paylaşılan yazıyı alır.
             "shareNote" -> shareNote(call.arguments as String)
-            "remind" -> Reminders.add(activity, call.long("at"), call.argument("text")!!)
+            "remind" -> Reminders.add(
+                activity, call.long("at"), call.argument("text")!!, call.argument("repeat"),
+            )
             "reminders" -> return Reminders.all(activity).map { it.toMap() }
+            "done" -> Reminders.done(activity, call.arguments as Int)
             "snooze" -> Reminders.snooze(activity, call.arguments as Int)
             "forget" -> Reminders.remove(activity, call.arguments as Int)
             else -> throw IllegalArgumentException(call.method)
@@ -287,7 +290,9 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
             .distinctBy { it["id"] }
     }
 
-    private fun Reminders.Reminder.toMap() = mapOf("id" to id, "at" to at, "text" to text)
+    private fun Reminders.Reminder.toMap() = mapOf(
+        "id" to id, "at" to at, "text" to text, "repeat" to repeat,
+    )
 
     fun dispose() {
         channel.setMethodCallHandler(null)

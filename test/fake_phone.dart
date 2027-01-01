@@ -1,4 +1,5 @@
 import 'package:yako/tasks/phone.dart';
+import 'package:yako/tasks/repeat.dart';
 
 class FakePhone implements PhoneActions {
   final done = <String>[];
@@ -66,11 +67,14 @@ class FakePhone implements PhoneActions {
   @override
   Future<void> close() => _do('kapat');
   @override
-  Future<void> remind(DateTime at, String text) => _do('hatırlat $at $text');
+  Future<void> remind(DateTime at, String text, {Repeat? repeat}) =>
+      _do('hatırlat $at $text${repeat == null ? '' : ' ${repeat.spec}'}');
   @override
   Future<List<Reminder>> reminders() async => waiting;
   @override
   Future<void> forget(int id) => _do('sil $id');
+  @override
+  Future<void> finish(int id) => _do('tamam $id');
   @override
   Future<void> snooze(int id) => _do('ertele $id');
   @override

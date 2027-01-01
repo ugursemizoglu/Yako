@@ -3,6 +3,7 @@ import 'package:yako/ai/chat_provider.dart';
 import 'package:yako/lists/lists.dart';
 import 'package:yako/notes/notes.dart';
 import 'package:yako/tasks/phone.dart';
+import 'package:yako/tasks/repeat.dart';
 import 'package:yako/tasks/task_planner.dart';
 import 'package:yako/tasks/turkish.dart';
 
@@ -87,6 +88,80 @@ void main() {
       failsWith('bildirim izni'),
     );
   });
+
+  for (final (args, spec, said) in [
+    ({'yineleme': 'gunluk'}, 'D', 'her gün 09:00'),
+    (
+      {
+        'yineleme': 'haftalik',
+        'gunler': ['Cuma', 'Salı'],
+      },
+      'W:2,5',
+      'her Salı ve Cuma 09:00',
+    ),
+    (
+      {'yineleme': 'haftalik', 'gunler': weekdays.take(5).toList()},
+      'W:1,2,3,4,5',
+      'hafta içi her gün 09:00',
+    ),
+    ({'yineleme': 'aylik', 'ayin_gunu': 15}, 'M:15', 'her ayın 15. günü 09:00'),
+    (
+      {'yineleme': 'aralikli', 'aralik_dakika': 120},
+      'H:120:9:22',
+      '2 saatte bir, saat 9 ile 22 arasında',
+    ),
+    (
+      {'yineleme': 'aralikli', 'aralik_dakika': 45, 'saat_araligi': '8-18'},
+      'H:45:8:18',
+      '45 dakikada bir, saat 8 ile 18 arasında',
+    ),
+  ]) {
+    test('yinelenen: $said', () async {
+      // İlk zaman geçmiş olsa da kabul edilir.
+      final plan = await run('hatirlatma_kur', {
+        'metin': 'ilaç',
+        'zaman': '2026-12-31T09:00',
+        ...args,
+      });
+      expect(plan.after, 'Tamam, hatırlatma kurdum: ilaç, $said.');
+      expect(phone.done.single, 'hatırlat 2026-12-31 09:00:00.000 ilaç $spec');
+      expect(Repeat.parse(spec), isNotNull);
+      phone.waiting = [
+        Reminder(
+          1,
+          DateTime(2027, 1, 1, 9),
+          'ilaç',
+          repeat: Repeat.parse(spec),
+        ),
+      ];
+      expect(
+        (await run('hatirlatmalari_oku', {})).after,
+        contains('$said, ilaç'),
+      );
+    });
+  }
+
+  for (final (args, problem) in [
+    ({'yineleme': 'aralikli', 'aralik_dakika': 5}, 'En sık 15'),
+    (
+      {'yineleme': 'aralikli', 'aralik_dakika': 60, 'saat_araligi': '23-9'},
+      'saatler',
+    ),
+    ({'yineleme': 'haftalik'}, 'Hangi günler'),
+    ({'yineleme': 'aylik', 'ayin_gunu': 40}, 'Ayın kaçında'),
+  ]) {
+    test('yinelenen sorun: $problem', () async {
+      await expectLater(
+        run('hatirlatma_kur', {
+          'metin': 'x',
+          'zaman': '2027-01-05T20:00',
+          ...args,
+        }),
+        failsWith(problem),
+      );
+      expect(phone.done, isEmpty);
+    });
+  }
 
   test('hatırlatmalar okunur ve silinir', () async {
     expect((await run('hatirlatmalari_oku', {})).after, contains('yok'));

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../lists/lists.dart';
 import '../notes/notes.dart';
 import '../tasks/phone.dart';
+import '../tasks/repeat.dart';
 import '../tasks/turkish.dart';
 import 'files.dart';
 
@@ -50,7 +51,11 @@ class Backup {
           'tarih': t.toUtc().toIso8601String(),
           'hatirlatmalar': [
             for (final r in reminders)
-              {'zaman': r.at.toUtc().toIso8601String(), 'metin': r.text},
+              {
+                'zaman': r.at.toUtc().toIso8601String(),
+                'metin': r.text,
+                'yineleme': ?r.repeat?.spec,
+              },
           ],
           'notlar': [
             for (final n in allNotes)
@@ -74,17 +79,18 @@ class Backup {
     if (text == null) return null;
     final json = _read(text);
     // Hepsi denetlenmeden hiçbir şey eklenmez.
-    final wanted = _items(json['hatirlatmalar']);
+    final wanted = _reminders(json['hatirlatmalar']);
     // Eski sürümlerin yedeğinde bu bölümler yok.
     final wantedNotes = _items(json['notlar'] ?? const <Object?>[]);
     final wantedItems = _listItems(json['listeler'] ?? const <Object?>[]);
 
-    final known = {for (final r in await phone.reminders()) (r.at, r.text)};
-    final fresh = <_Item>[];
-    final late = <_Item>[];
-    for (final item in wanted) {
-      if (!known.add(item)) continue;
-      (item.$1.isAfter(now()) ? fresh : late).add(item);
+    final known = {for (final r in await phone.reminders()) _key(r)};
+    final fresh = <Reminder>[];
+    final late = <Reminder>[];
+    for (final r in wanted) {
+      if (!known.add(_key(r))) continue;
+      // Yinelenenin zamanı geçmez; telefon sıradaki seferi bulur.
+      (r.repeat != null || r.at.isAfter(now()) ? fresh : late).add(r);
     }
     final knownNotes = {for (final n in await notes.all()) (n.at, n.text)};
     final freshNotes = wantedNotes.where(knownNotes.add).toList();
@@ -95,8 +101,8 @@ class Backup {
     }
     if (freshNotes.isNotEmpty) await notes.addAll(freshNotes);
     final freshItems = await lists.add(wantedItems);
-    for (final (at, text) in fresh) {
-      await phone.remind(at, text);
+    for (final r in fresh) {
+      await phone.remind(r.at, r.text, repeat: r.repeat);
     }
     return [
       fresh.isEmpty && freshNotes.isEmpty && freshItems.isEmpty
@@ -104,9 +110,15 @@ class Backup {
           : '${joinWords([if (fresh.isNotEmpty) '${fresh.length} hatırlatma', if (freshNotes.isNotEmpty) '${freshNotes.length} not', if (freshItems.isNotEmpty) '${freshItems.length} liste maddesi'])} geri yüklendi.',
       if (late.isNotEmpty)
         'Zamanı geçtiği için eklenmeyen: '
-            '${late.map((i) => '${i.$2} (${describeTime(i.$1, now())})').join(', ')}.',
+            '${late.map((r) => '${r.text} (${describeTime(r.at, now())})').join(', ')}.',
     ].join(' ');
   });
+
+  /// Yinelenen her seferinde ilerler; aynı olduğu saatinden anlaşılır.
+  static Object _key(Reminder r) => switch (r.repeat) {
+    null => (r.at, r.text),
+    final repeat => (r.text, repeat.describe(r.at)),
+  };
 
   Future<T> _pick<T>(Future<T> Function() open) async {
     picking = true;
@@ -150,6 +162,23 @@ class Backup {
       throw _broken;
     }
     return json;
+  }
+
+  static List<Reminder> _reminders(Object? items) {
+    final times = _items(items);
+    return [
+      for (final (i, item) in (items! as List<dynamic>).indexed)
+        Reminder(
+          0,
+          times[i].$1,
+          times[i].$2,
+          repeat: switch ((item as Map<dynamic, dynamic>)['yineleme']) {
+            null => null,
+            final String spec => Repeat.parse(spec) ?? (throw _broken),
+            _ => throw _broken,
+          },
+        ),
+    ];
   }
 
   static List<ListItem> _listItems(Object? items) {
