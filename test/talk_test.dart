@@ -367,6 +367,20 @@ void main() {
     expect(textOf(provider.asked.last[1]), '[dert] Yanındayım.');
   });
 
+  test('ciddi konuda kanka denmez', () {
+    for (final (reply, body) in [
+      ('[dert] Kanka, bunu duydum.', 'Bunu duydum.'),
+      ('[dert] Kanka içim yandı.', 'İçim yandı.'),
+      ('[dert] Hadi ya, çok üzüldüm kanka.', 'Çok üzüldüm.'),
+      ('[dert] Başın sağ olsun kanka, üzüldüm.', 'Başın sağ olsun, üzüldüm.'),
+      ('[dert] Üzüldüm. Kanka, buradayım.', 'Üzüldüm. Buradayım.'),
+      ('[dert] Kankalar seni sever.', 'Kankalar seni sever.'),
+      ('[neşe] Helal kanka!', 'Helal kanka!'),
+    ]) {
+      expect(splitFeeling(reply).$2, body);
+    }
+  });
+
   test('duygu etiketi ayrılır', () {
     expect(splitFeeling('[neşe] Yaşasın!'), (Feeling.joy, 'Yaşasın!'));
     expect(splitFeeling('\n[Sakin]Tamam'), (Feeling.calm, 'Tamam'));

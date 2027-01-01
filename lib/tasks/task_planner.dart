@@ -1207,7 +1207,9 @@ class TaskPlanner {
   }
 }
 
-final _address = RegExp(r'^(hey )?(yako|yakamoz) | (yako|yakamoz)$');
+final _address = RegExp(
+  r'^(hey )?(yako|yakamoz|kanka) | (yako|yakamoz|kanka)$',
+);
 final _call112 = RegExp(r'^(112|1 1 2|yuz on iki|bir bir iki) ?(yi|i)? ara$');
 
 /// Yapay zekaya sormadan yapılan komutlar. Yalnızca sözün tamamı komutsa

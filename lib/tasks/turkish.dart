@@ -168,7 +168,7 @@ bool? parseConsent(String text) {
   };
   const yes = {
     'evet', 'olur', 'tamam', 'onayla', 'onayliyorum', 'ara', 'gonder', //
-    'yaz', 'tabii', 'tabi', 'aynen', 'elbette',
+    'yaz', 'tabii', 'tabi', 'aynen', 'elbette', 'tamamdir',
   };
   final words = fold(text).split(' ').toSet();
   // Şüphede kalınca hayır kazanır.
@@ -224,6 +224,10 @@ Answer? parseReminder(String text) {
     'tamam bitti', 'tamam bu kadar', 'baska yok', 'baska bir sey yok',
   };
   const cancel = {'vazgec', 'vazgectim', 'iptal', 'iptal et', 'bosver'};
+  text = text.replaceFirst(
+    RegExp(r'[\s,]+(kanka|abi|yako)[.!]*\s*$', caseSensitive: false),
+    '',
+  );
   final folded = fold(text);
   if (done.contains(folded)) return ('', Answer.yes);
   if (cancel.contains(folded)) return ('', Answer.cancel);
@@ -250,6 +254,7 @@ Answer? parseApproval(String text) {
   };
   const filler = {
     'hepsi', 'hepsini', 'hicbirini', 'bunlari', 'lutfen', 'et', 'yako', //
+    'kanka', 'kankam', 'abi', 'ya', 'hadi',
   };
   final words = fold(text).split(' ');
   if (!words.every(

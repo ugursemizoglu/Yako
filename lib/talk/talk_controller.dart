@@ -335,7 +335,7 @@ class TalkController extends ChangeNotifier {
       throw const ChatException('Boş bir cevap geldi. Bir daha sorar mısın?');
     }
     // Etiketiyle saklanır; yoksa model sonraki cevaplarda etiketi bırakır.
-    _remember([question, YakoSaid(reply.text.trim())]);
+    _remember([question, YakoSaid(_tagged(reply.text, mood, body))]);
     feeling = mood;
     await _say(body, session);
   }
@@ -519,7 +519,7 @@ class TalkController extends ChangeNotifier {
           throw const ChatException('Boş bir cevap geldi.');
         }
         told.clear();
-        _remember([story, YakoSaid(reply.text.trim())]);
+        _remember([story, YakoSaid(_tagged(reply.text, mood, body))]);
         feeling = mood;
         await _say(body, session);
         return 'Kaydedilecek bir şey çıkmadı';
@@ -702,8 +702,27 @@ final _feelingTag = RegExp(r'^\s*\[(\p{L}+)\]\s*', unicode: true);
     'dert' => Feeling.trouble,
     _ => Feeling.calm,
   };
-  return (feeling, reply.substring(tag.end));
+  final body = reply.substring(tag.end);
+  return (feeling, feeling == Feeling.trouble ? _soberly(body) : body);
 }
+
+String _tagged(String reply, Feeling mood, String body) =>
+    mood == Feeling.trouble ? '[dert] $body' : reply.trim();
+
+/// Ciddi konuda "kanka" ve "hadi ya" gibi sözler denmesin; model arada unutuyor.
+String _soberly(String text) => text
+    .replaceAll(
+      RegExp(r',?\s+(kanka|kankam|knk)(?![\p{L}])', unicode: true),
+      '',
+    )
+    .replaceAllMapped(
+      RegExp(
+        r'(^|[.!?]\s+)(?:Kankam?|kanka|Hadi ya|Yok artık|Oha)[,!]?\s+(\p{L})',
+        unicode: true,
+      ),
+      (m) => '${m[1]}${m[2] == 'i' ? 'İ' : m[2]!.toUpperCase()}',
+    )
+    .trim();
 
 /// Seslendirmede tuhaf okunan biçim işaretlerini ve emojileri temizler.
 @visibleForTesting

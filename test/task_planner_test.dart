@@ -15,6 +15,8 @@ void main() {
     for (final (text, name) in [
       ('Kapat', 'kapat'),
       ('Hey Yako, kapat!', 'kapat'),
+      ('Kanka kapat', 'kapat'),
+      ("112'yi ara kanka", 'ara'),
       ('dinlen', 'dinlen'),
       ('Kendini dinlenmeye al', 'dinlen'),
       ("112'yi ara", 'ara'),
@@ -475,6 +477,7 @@ void main() {
     for (final (text, rest, end) in [
       ('Süt alacağım, bu kadar.', 'Süt alacağım,', Answer.yes),
       ('Bu kadar', '', Answer.yes),
+      ('süt alacağım bu kadar kanka', 'süt alacağım', Answer.yes),
       ('tamam', '', Answer.yes),
       ('Vazgeç', '', Answer.cancel),
       ('süt bitti', 'süt bitti', null),
@@ -488,6 +491,7 @@ void main() {
     for (final (text, answer) in [
       ('Evet, hepsini kaydet', Answer.yes),
       ('Hayır vazgeçtim', Answer.no),
+      ('Evet kanka kaydet', Answer.yes),
       ('evet ama sütü çıkar', null),
       ('hayır dişçi salı günü', null),
       ('hepsini', null),
