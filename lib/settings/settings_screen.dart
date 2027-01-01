@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/local_model.dart';
+import '../ai/model_section.dart';
 import '../backup/backup.dart';
 import '../backup/backup_section.dart';
 import '../character/mood_screen.dart';
@@ -19,6 +21,7 @@ class SettingsScreen extends StatefulWidget {
     required this.backup,
     required this.memory,
     required this.lessons,
+    required this.model,
   });
 
   final KeyStore keyStore;
@@ -26,6 +29,7 @@ class SettingsScreen extends StatefulWidget {
   final Backup backup;
   final Notes memory;
   final LessonStore lessons;
+  final LocalModel model;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -121,6 +125,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           MemorySection(memory: widget.memory),
           const SizedBox(height: 32),
           TeaseSection(store: widget.lessons),
+          const SizedBox(height: 32),
+          ModelSection(model: widget.model),
           const SizedBox(height: 32),
           BackupSection(backup: widget.backup),
           const SizedBox(height: 16),

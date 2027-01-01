@@ -52,5 +52,7 @@ dependencies {
     // "Hey Yako" sözünü cihazda tanır (Apache 2.0). Türkçe modeli assets/model-tr içinde.
     implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
+    // Dersteki sohbet için telefonda çalışan model (Apache 2.0). Model ayrıca indirilir.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
     testImplementation("junit:junit:4.13.2")
 }

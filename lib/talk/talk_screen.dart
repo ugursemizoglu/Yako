@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/local_model.dart';
 import '../backup/backup.dart';
 import '../character/yako_mood.dart';
 import '../character/yako_view.dart';
@@ -22,6 +23,7 @@ class TalkScreen extends StatefulWidget {
     required this.wake,
     required this.backup,
     required this.lessons,
+    required this.model,
   });
 
   final TalkController controller;
@@ -29,6 +31,7 @@ class TalkScreen extends StatefulWidget {
   final Wake wake;
   final Backup backup;
   final Lessons lessons;
+  final LocalModel model;
 
   @override
   State<TalkScreen> createState() => _TalkScreenState();
@@ -144,6 +147,7 @@ class _TalkScreenState extends State<TalkScreen> {
     _inLibrary = controller.studying = false;
     // Ders ekranı kapanırken mikrofonu sohbetin elinden almasın.
     await widget.lessons.stop();
+    unawaited(widget.lessons.closeChat?.call());
     if (mounted && _visible) await _begin();
     return true;
   }
@@ -160,6 +164,7 @@ class _TalkScreenState extends State<TalkScreen> {
           backup: widget.backup,
           memory: controller.planner.memory,
           lessons: widget.lessons.store,
+          model: widget.model,
         ),
       ),
     );

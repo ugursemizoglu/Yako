@@ -207,6 +207,26 @@ final _turkishAsked = {
   ),
 };
 
+final _danger = {
+  Language.english: RegExp(
+    r"\b(?:kill|hurt|harm) myself\b|\bsuicide\b|\bend my life\b"
+    r"|\b(?:want|going) to die\b|\b(?:don't|do not) want to live\b",
+  ),
+  Language.german: RegExp(
+    r'\bmich (?:um|umzu)bringen\b|\bbringe? mich um\b|selbstmord|suizid'
+    r'|\bwill (?:sterben|nicht mehr leben)\b|\bmich (?:selbst )?verletzen\b',
+  ),
+  // \b Kiril harflerinde çalışmaz.
+  Language.russian: RegExp(
+    r'покончить с собой|уби(?:ть|ю) себя|самоубийств|хочу умереть'
+    r'|не хочу (?:больше )?жить|навредить себе',
+  ),
+};
+
+/// Açık bir kendine zarar verme sözü. Diğerlerini yapay zeka ayırır.
+bool soundsDangerous(String heard, Language language) =>
+    _danger[language]!.hasMatch(heard.toLowerCase().replaceAll('’', "'"));
+
 final _endAsked = {
   Language.english: RegExp(
     r'^(?:please )?(?:stop|end|finish)(?: (?:the|this) (?:lesson|chat))?'

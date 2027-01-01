@@ -14,6 +14,7 @@ class MainActivity : FlutterActivity() {
     private var files: FileBridge? = null
     private var store: StoreBridge? = null
     private var library: LibraryBridge? = null
+    private var model: ModelBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         showOverLock(called(intent))
@@ -49,6 +50,7 @@ class MainActivity : FlutterActivity() {
         files = FileBridge(this, messenger)
         store = StoreBridge(this, messenger)
         library = LibraryBridge(this, messenger)
+        model = ModelBridge(applicationContext, messenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -64,6 +66,8 @@ class MainActivity : FlutterActivity() {
         store = null
         library?.dispose()
         library = null
+        model?.dispose()
+        model = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

@@ -22,6 +22,7 @@ import 'package:yako/wake/wake_section.dart';
 
 import 'fake_files.dart';
 import 'fake_folder.dart';
+import 'fake_model.dart';
 import 'fake_phone.dart';
 import 'fake_provider.dart';
 import 'fake_store.dart';
@@ -151,6 +152,7 @@ void main() {
           wake: wake,
           backup: backup,
           lessons: lessons,
+          model: FakeModel(),
         ),
       ),
     );
@@ -622,6 +624,7 @@ void main() {
             wake: FakeWake(),
             backup: backup,
             lessons: lessons,
+            model: FakeModel(),
           ),
         ),
       );
@@ -887,6 +890,7 @@ void main() {
           wake: wake,
           backup: backup,
           lessons: lessons,
+          model: FakeModel(),
         ),
       ),
     );

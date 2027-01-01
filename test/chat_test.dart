@@ -74,6 +74,21 @@ void main() {
     }
   });
 
+  test('açık tehlike sözü modele bırakılmaz', () {
+    for (final (text, language, danger) in [
+      ('I want to kill myself', en, true),
+      ("I don’t want to live", en, true),
+      ('my boss will kill me', en, false),
+      ('I want to live in a big house', en, false),
+      ('Ich will nicht mehr leben', Language.german, true),
+      ('ich will in Berlin leben', Language.german, false),
+      ('Я не хочу жить', Language.russian, true),
+      ('я хочу жить у моря', Language.russian, false),
+    ]) {
+      expect(soundsDangerous(text, language), danger, reason: text);
+    }
+  });
+
   test('özet en çok üç cümle, bozuk satır atılır', () {
     expect(
       parseSummary(
@@ -200,7 +215,7 @@ void main() {
 
     test('zor durumda ders durur, söz Türkçedir', () async {
       replies = ['[talk] How are you?', '[help]'];
-      final lesson = await chat(['I want to hurt myself']);
+      final lesson = await chat(['I cannot go on anymore']);
       expect(voice.said.last, (helpWords, 'tr-TR', 1.0));
       expect(lesson.phase, LessonPhase.paused);
     });

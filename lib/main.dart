@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ai/chat_provider.dart';
 import 'ai/gemini_provider.dart';
+import 'ai/local_model.dart';
 import 'backup/backup.dart';
 import 'backup/files.dart';
 import 'lesson/lesson.dart';
@@ -37,6 +38,7 @@ class _YakoAppState extends State<YakoApp> {
   final _memory = Notes.memory(AndroidStore());
   final _words = LessonStore(AndroidStore());
   final _voice = AndroidVoice();
+  final LocalModel _model = AndroidLocalModel();
   late final _planner = TaskPlanner(
     _phone,
     notes: _notes,
@@ -48,7 +50,14 @@ class _YakoAppState extends State<YakoApp> {
     planner: _planner,
     store: _words,
     library: Library(AndroidLibraryFiles(), AndroidStore()),
-    openChat: _openGemini,
+    openChat: () async {
+      final gemini = await _openGemini();
+      final status = await _model.status();
+      return status.state == ModelState.ready && status.use
+          ? LocalProvider(_model, gemini)
+          : gemini;
+    },
+    closeChat: _model.close,
     producer: Producer(() async {
       final key = await _keyStore.read();
       // Otuz cümlelik cevap sohbetten uzun sürer.
@@ -106,6 +115,7 @@ class _YakoAppState extends State<YakoApp> {
         wake: AndroidWake(),
         backup: _backup,
         lessons: _lessons,
+        model: _model,
       ),
     );
   }

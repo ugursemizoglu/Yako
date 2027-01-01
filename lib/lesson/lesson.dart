@@ -431,6 +431,10 @@ class Lesson extends ChangeNotifier {
         heard = text!;
         if (_calls112(text)) {
           command = LessonCommand.emergency;
+        } else if (soundsDangerous(text, language)) {
+          // Modele bırakılmaz; küçük model kaçırabilir.
+          turn = const ChatTurn(TurnKind.help, helpWords);
+          continue;
         } else if (asksEnd(text, language)) {
           command = LessonCommand.finish;
         } else if (asksTurkish(text, language)) {
@@ -892,6 +896,7 @@ class Lessons {
     required this.library,
     this.producer,
     this.openChat,
+    this.closeChat,
     this.gap = const Duration(milliseconds: 600),
   });
 
@@ -919,6 +924,9 @@ class Lessons {
 
   /// Sohbetin yapay zekası; anahtar girilmediyse null döner.
   final Future<ChatProvider?> Function()? openChat;
+
+  /// Kütüphane kapanınca telefondaki model bellekten çıksın.
+  final Future<void> Function()? closeChat;
 
   Lesson? _current;
 
