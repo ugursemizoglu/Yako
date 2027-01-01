@@ -188,7 +188,7 @@ void main() {
         'bozuk.srt': FileState.unreadable,
         'film.en.srt': FileState.ready,
         'film.mp4': FileState.ready,
-        'kitap.pdf': FileState.later,
+        'kitap.pdf': FileState.phrases,
         'sarki.mp3': FileState.noSubtitle,
         'tuhaf.xyz': FileState.unreadable,
         'yalniz.srt': FileState.noVideo,
@@ -198,7 +198,7 @@ void main() {
       });
       expect(await states(Shelf.method), {
         'film.mp4': FileState.unreadable,
-        'golgeleme.md': FileState.later,
+        'golgeleme.md': FileState.ready,
       });
     });
 

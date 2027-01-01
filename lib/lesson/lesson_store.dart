@@ -2,6 +2,8 @@ import '../library/language.dart';
 import '../notes/store.dart';
 import '../tasks/phone.dart';
 import 'compare.dart';
+import 'method.dart';
+import 'producer.dart';
 import 'teaser.dart';
 
 /// Yanlış çıkan veya kullanıcının işaretlediği kelime.
@@ -26,7 +28,9 @@ class LessonStore {
   LessonStore(Store store)
     : _words = JsonFile(store, 'kelimeler', 'Kelime'),
       _places = JsonFile(store, 'dersler', 'Ders'),
-      _settings = JsonFile(store, 'ders-ayar', 'Ders ayarı');
+      _settings = JsonFile(store, 'ders-ayar', 'Ders ayarı'),
+      _made = JsonFile(store, 'cumleler', 'Cümle'),
+      _plans = JsonFile(store, 'yontemler', 'Yöntem');
 
   /// Aralıklı tekrar: doğru bildikçe bu kadar gün sonra yeniden sorulur.
   /// Sonuncudan sonra kelime öğrenilmiş sayılır.
@@ -35,6 +39,8 @@ class LessonStore {
   final JsonFile _words;
   final JsonFile _places;
   final JsonFile _settings;
+  final JsonFile _made;
+  final JsonFile _plans;
 
   // --- Kelimeler ---
 
@@ -167,4 +173,95 @@ class LessonStore {
   Future<void> setTease(TeaseLevel level) => _settings.write([
     {'takilma': level.id},
   ]);
+
+  // --- Üretilmiş cümleler ---
+
+  /// Çalışılmış cümlelerden bu kadarı, yenisi aynısı olmasın diye tutulur.
+  static const mostUsed = 300;
+
+  Future<List<MadeSentence>> made(Language language) async => [
+    for (final m in await _allMade())
+      if (m.language == language) m,
+  ];
+
+  Future<List<MadeSentence>> _allMade() => _made.read(
+    (item) => MadeSentence(
+      Language.of(item['dil'])!,
+      item['kalip'] as String,
+      item['cumle'] as String,
+      item['anlam'] as String,
+      used: item['bitti'] as bool,
+    ),
+  );
+
+  Future<void> addMade(List<MadeSentence> fresh) async =>
+      _saveMade([...await _allMade(), ...fresh]);
+
+  /// Çalışıldı; sıradaki derste yenisi gelir.
+  Future<void> useMade(Language language, String text) async => _saveMade([
+    for (final m in await _allMade())
+      m.language == language && m.text == text
+          ? MadeSentence(language, m.chunk, m.text, m.meaning, used: true)
+          : m,
+  ]);
+
+  Future<void> _saveMade(List<MadeSentence> all) {
+    var extra = all.where((m) => m.used).length - mostUsed;
+    return _made.write([
+      for (final m in all)
+        if (!m.used || extra-- <= 0)
+          {
+            'dil': m.language.id,
+            'kalip': m.chunk,
+            'cumle': m.text,
+            'anlam': m.meaning,
+            'bitti': m.used,
+          },
+    ]);
+  }
+
+  // --- Dil başına yöntem ve seviye ---
+
+  Future<Map<String, dynamic>> _plan(Language language) async {
+    try {
+      final all = await _plans.read((item) => item);
+      return all.where((p) => p['dil'] == language.id).firstOrNull ?? const {};
+    } on TaskException {
+      return const {}; // Yeniden seçilir.
+    }
+  }
+
+  Future<void> _savePlan(Language language, Map<String, Object?> change) async {
+    List<Map<String, dynamic>> all;
+    try {
+      all = await _plans.read((item) => item);
+    } on TaskException {
+      all = const [];
+    }
+    final old = await _plan(language);
+    await _plans.write([
+      for (final p in all)
+        if (p['dil'] != language.id) p,
+      {...old, 'dil': language.id, ...change},
+    ]);
+  }
+
+  /// Onaylanan ders akışı; hiç sorulmadıysa null.
+  Future<List<Step>?> steps(Language language) async {
+    final saved = (await _plan(language))['adimlar'];
+    if (saved is! List) return null;
+    final steps = [for (final id in saved) ?Step.of(id)];
+    return steps.isEmpty ? null : steps;
+  }
+
+  Future<void> setSteps(Language language, List<Step> steps) =>
+      _savePlan(language, {
+        'adimlar': [for (final s in steps) s.id],
+      });
+
+  Future<Level> level(Language language) async =>
+      Level.of((await _plan(language))['seviye']);
+
+  Future<void> setLevel(Language language, Level level) =>
+      _savePlan(language, {'seviye': level.name});
 }

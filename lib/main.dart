@@ -5,6 +5,7 @@ import 'backup/backup.dart';
 import 'backup/files.dart';
 import 'lesson/lesson.dart';
 import 'lesson/lesson_store.dart';
+import 'lesson/producer.dart';
 import 'library/files.dart';
 import 'library/library.dart';
 import 'lists/lists.dart';
@@ -46,6 +47,17 @@ class _YakoAppState extends State<YakoApp> {
     planner: _planner,
     store: _words,
     library: Library(AndroidLibraryFiles(), AndroidStore()),
+    producer: Producer(() async {
+      final key = await _keyStore.read();
+      // Otuz cümlelik cevap sohbetten uzun sürer.
+      return key == null
+          ? null
+          : GeminiProvider(
+              apiKey: key,
+              timeout: const Duration(seconds: 40),
+              maxTokens: 6000,
+            );
+    }),
   );
   late final _backup = Backup(
     phone: _phone,

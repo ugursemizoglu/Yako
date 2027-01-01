@@ -2,10 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../lesson/lesson.dart';
 import '../lesson/lesson_screen.dart';
+import '../lesson/method.dart' as method;
+import '../lesson/producer.dart';
 import '../tasks/phone.dart';
 import 'files.dart';
 import 'language.dart';
 import 'library.dart';
+import 'phrases.dart';
 
 /// Kullanıcının çalışma dosyaları.
 class LibraryScreen extends StatefulWidget {
@@ -28,6 +31,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
   late Language _language = widget.study ?? Language.english;
   int _due = 0;
   Map<Shelf, List<LibraryItem>> _shelves = const {};
+
+  /// Çalışılmayı bekleyen üretilmiş cümle.
+  int _made = 0;
+  List<Phrases> _phrases = const [];
+  Level _level = Level.a2;
+
+  /// Onaylanmış ders akışı; hiç seçilmediyse null.
+  List<method.Step>? _steps;
   bool _busy = true;
   String? _problem;
 
@@ -62,15 +73,77 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _study(LibraryItem? item, {bool autoStart = false}) =>
       _run(() async {
-        final lesson = await widget.lessons.open(_language, item);
-        if (!mounted) return lesson.dispose();
-        setState(() => _busy = false);
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => LessonScreen(lesson: lesson, autoStart: autoStart),
-          ),
-        );
+        // Yöntem dosyası ilk derste bir kez sorulur.
+        final file = _shelves[Shelf.method]
+            ?.where((i) => i.state == FileState.ready)
+            .firstOrNull;
+        if (!autoStart && item != null && _steps == null && file != null) {
+          if (!await _askMethod(file)) {
+            await widget.lessons.store.setSteps(_language, const [
+              method.Step.shadow,
+            ]);
+          }
+        }
+        await _show(await widget.lessons.open(_language, item), autoStart);
       });
+
+  Future<void> _studyMade() =>
+      _run(() async => _show(await widget.lessons.openMade(_language), false));
+
+  Future<void> _show(Lesson lesson, bool autoStart) async {
+    setState(() => _busy = false);
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LessonScreen(lesson: lesson, autoStart: autoStart),
+      ),
+    );
+  }
+
+  static String _flow(List<method.Step> steps) =>
+      steps.map((s) => s.title).join(' → ');
+
+  /// Yazıdan anlaşılan akışı onaylatır. Yazı telefonda okunur.
+  Future<bool> _askMethod(LibraryItem item) async {
+    final steps = method.readMethod(
+      await library.text(_language, Shelf.method, item.name),
+    );
+    if (!mounted) return false;
+    if (steps.isEmpty) {
+      await _ask<void>(
+        (context) => AlertDialog(
+          title: const Text('Bu yöntemi çıkaramadım'),
+          content: Text(
+            '"${item.name}" içinde uygulayabildiğim bir adım bulamadım. '
+            'Dinleme, gölgeleme, kalıp ve dinle-anlat yapabiliyorum.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Tamam'),
+            ),
+          ],
+        ),
+      );
+      return false;
+    }
+    return _approve('"${item.name}" dosyasından anladığım:', steps);
+  }
+
+  Future<bool> _approve(String intro, List<method.Step> steps) async {
+    final yes = await _sure(
+      'Böyle çalışalım mı?',
+      [
+        intro,
+        '',
+        for (final (i, s) in steps.indexed) '${i + 1}. ${s.title}: ${s.about}',
+        '',
+        'Yöntemin diğer ayrıntılarını henüz uygulayamıyorum.',
+      ].join('\n'),
+      'Onayla',
+    );
+    if (yes) await widget.lessons.store.setSteps(_language, steps);
+    return yes;
+  }
 
   /// İşi yapar, sonra listeyi yeniler. Sorunu ekranda gösterir.
   Future<void> _run(Future<void> Function() work) async {
@@ -103,11 +176,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (!ready) return;
     final language = _language;
     final shelves = await library.scan(language);
-    final due = await widget.lessons.store.due(language, DateTime.now());
+    final store = widget.lessons.store;
+    final due = await store.due(language, DateTime.now());
+    final made = (await store.made(language)).where((m) => !m.used).length;
+    final phrases = await library.phrases(language);
+    final level = await store.level(language);
+    final steps = await store.steps(language);
     if (!mounted || language != _language) return;
     setState(() {
       _shelves = shelves;
       _due = due.length;
+      _made = made;
+      _phrases = phrases;
+      _level = level;
+      _steps = steps;
     });
   }
 
@@ -116,14 +198,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _language = language;
       _shelves = const {};
       _due = 0;
+      _made = 0;
+      _phrases = const [];
+      _steps = null;
     });
     _run(() async {});
   }
 
+  /// Soru açıkken iş sürmüyor; ilerleme çubuğu dönmesin.
+  Future<T?> _ask<T>(WidgetBuilder builder) async {
+    final busy = _busy;
+    setState(() => _busy = false);
+    final answer = await showDialog<T>(context: context, builder: builder);
+    if (mounted) setState(() => _busy = busy);
+    return answer;
+  }
+
   Future<bool> _sure(String title, String body, String yes) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
+      await _ask<bool>(
+        (context) => AlertDialog(
           title: Text(title),
           content: Text(body),
           actions: [
@@ -260,6 +353,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 label: Text('$_due kelimenin tekrar zamanı geldi'),
               ),
             ],
+            if (_phrases.any((p) => p.chunks.isNotEmpty)) ..._newOnes(theme),
             for (final shelf in Shelf.values) ..._shelf(theme, shelf),
             const SizedBox(height: 24),
             TextButton(
@@ -288,12 +382,83 @@ class _LibraryScreenState extends State<LibraryScreen> {
     ),
   ];
 
+  /// Dosyalardaki kalıplarla yeni cümleler.
+  List<Widget> _newOnes(ThemeData theme) => [
+    const SizedBox(height: 24),
+    Text('Yeni cümleler', style: theme.textTheme.titleLarge),
+    const SizedBox(height: 8),
+    Text(
+      '${_made > 0 ? '$_made cümle hazır. ' : ''}'
+      'Dosyalarındaki kalıplardan yeni cümleler kurdururum. Gemini\'ye '
+      'yalnızca seçilen kalıplar ve kelimeler gider, dosyaların gitmez.',
+    ),
+    const SizedBox(height: 12),
+    SegmentedButton<Level>(
+      showSelectedIcon: false,
+      segments: [
+        for (final l in Level.values)
+          ButtonSegment(value: l, label: Text(l.title)),
+      ],
+      selected: {_level},
+      onSelectionChanged: _busy
+          ? null
+          : (s) =>
+                _run(() => widget.lessons.store.setLevel(_language, s.single)),
+    ),
+    const SizedBox(height: 12),
+    FilledButton.icon(
+      onPressed: _busy ? null : _studyMade,
+      icon: const Icon(Icons.auto_awesome),
+      label: const Text('Yeni cümlelerle çalış'),
+    ),
+    ExpansionTile(
+      key: ValueKey(_language),
+      tilePadding: EdgeInsets.zero,
+      title: const Text('Bulduğum kalıplar'),
+      children: [
+        for (final p in _phrases)
+          if (p.chunks.isNotEmpty)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(p.file),
+              subtitle: Text(p.chunks.take(20).join(' · ')),
+            ),
+      ],
+    ),
+  ];
+
+  /// Ders akışı ve hazır yöntemler.
+  List<Widget> _methods(ThemeData theme) => [
+    Text(
+      _steps == null
+          ? 'Ders akışı seçilmedi. Hazır bir yöntem seç ya da kendi dosyana '
+                'dokun.'
+          : 'Ders akışın: ${_flow(_steps!)}',
+    ),
+    const SizedBox(height: 8),
+    Wrap(
+      spacing: 8,
+      children: [
+        for (final MapEntry(key: name, value: steps)
+            in method.readyMethods.entries)
+          ActionChip(
+            label: Text(name),
+            onPressed: _busy
+                ? null
+                : () => _run(() => _approve('Hazır yöntem: $name', steps)),
+          ),
+      ],
+    ),
+    const SizedBox(height: 8),
+  ];
+
   List<Widget> _shelf(ThemeData theme, Shelf shelf) {
     final items = _shelves[shelf];
     return [
       const SizedBox(height: 24),
       Text(shelf.title, style: theme.textTheme.titleLarge),
       const SizedBox(height: 8),
+      if (shelf == Shelf.method) ..._methods(theme),
       Wrap(
         spacing: 8,
         children: [
@@ -328,10 +493,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
           subtitle: Text(
             [
               item.state.label,
-              if (item.count > 0) '${item.count} cümle',
+              if (item.count > 0)
+                '${item.count} ${item.state == FileState.phrases ? 'kalıp ve kelime' : 'cümle'}',
             ].join(' · '),
           ),
-          onTap: _busy || (item.url == null && item.text == null)
+          onTap: _busy
+              ? null
+              : shelf == Shelf.method
+              ? (item.state == FileState.ready
+                    ? () => _run(() => _askMethod(item))
+                    : null)
+              : item.url == null && item.text == null
               ? null
               : () => _open(item),
           trailing: IconButton(
@@ -348,7 +520,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       : switch (item.state) {
           FileState.unreadable => Icons.error_outline,
           FileState.noSubtitle => Icons.subtitles_off_outlined,
-          FileState.later => Icons.description_outlined,
+          FileState.phrases => Icons.description_outlined,
           _ => item.media == null ? Icons.subtitles : Icons.play_circle_outline,
         };
 }

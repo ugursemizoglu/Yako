@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:yako/library/files.dart';
@@ -32,6 +33,10 @@ class FakeFolder implements LibraryFiles {
     return files[_key(path, name)] ??
         (throw const TaskException('Dosyaya ulaşamadım.'));
   }
+
+  @override
+  Future<String> readPdf(List<String> path, String name) async =>
+      utf8.decode(await read(path, name));
 
   @override
   Future<void> write(List<String> path, String name, Uint8List bytes) async =>

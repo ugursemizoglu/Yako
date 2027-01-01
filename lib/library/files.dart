@@ -28,6 +28,9 @@ abstract interface class LibraryFiles {
   Future<bool> pick();
   Future<List<FolderFile>> list(List<String> path);
   Future<Uint8List> read(List<String> path, String name);
+
+  /// PDF'in yazısı; taranmış resimse veya telefon okuyamıyorsa boş.
+  Future<String> readPdf(List<String> path, String name);
   Future<void> write(List<String> path, String name, Uint8List bytes);
   Future<List<Picked>> choose();
 
@@ -84,6 +87,9 @@ class AndroidLibraryFiles implements LibraryFiles {
   @override
   Future<Uint8List> read(List<String> path, String name) async =>
       (await _call<Uint8List>('read', {'path': path, 'name': name}))!;
+  @override
+  Future<String> readPdf(List<String> path, String name) async =>
+      await _call<String>('readPdf', {'path': path, 'name': name}) ?? '';
   @override
   Future<void> write(List<String> path, String name, Uint8List bytes) =>
       _call<void>('write', {'path': path, 'name': name, 'bytes': bytes});

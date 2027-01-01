@@ -44,7 +44,7 @@ her dediğini de onaylamaz. 😏
 | 🧠 **"Kafam karışık"** | Aklındakileri dağınık da olsa anlat, "bu kadar" de. Yako not, iş, alışveriş ve hatırlatma olarak ayırır, okur, onaylarsan kaydeder. "Dişçi salı günü" diye düzeltebilirsin. |
 | 💙 **Hafıza** | "Bunu unutma, kızımın adı Elif" de; sonraki sohbetlerde de bilsin. "Hakkımda ne biliyorsun?" deyince sayar, "bunu unut" deyince siler. Ayarlardan da görüp silebilirsin. |
 | 📚 **Kütüphane** | Çalışma dosyalarını telefonundaki "ogrenme" klasöründen gösterir: altyazı, ses, video, pdf, yazı ve link ekle; hangisinin hazır olduğunu gör. |
-| 🎧 **Dil modu** *(ilk adım)* | Kendi altyazı ve ses dosyalarınla dinleme ve gölgeleme: Yako cümleyi çalar, sen tekrar edersin, eksik ve yanlış kelimeyi söyler, zor kelimeleri günler sonra yine sorar. İngilizce, Rusça, Almanca. Derste yapay zeka kullanılmaz. |
+| 🎧 **Dil modu** | Kendi altyazı ve ses dosyalarınla dinleme ve gölgeleme: Yako cümleyi çalar, sen tekrar edersin, eksik ve yanlış kelimeyi söyler, zor kelimeleri günler sonra yine sorar. Dosyalarındaki kalıplardan seviyene göre yeni cümleler kurdurur. Gölgeleme, kalıp ve dinle-anlat yöntemleriyle ya da kendi yöntem dosyanla çalışırsın. İngilizce, Rusça, Almanca. |
 | 📅 **Takvim** | Etkinliği doldurur, sen kaydedersin. |
 | 📱 **Uygulama aç, "kapat" de** | Uygulamayı açar; "kapat" deyince medyayı durdurup ana ekrana döner. Küçük pencerede oynayan video durur ama pencere ekranda kalabilir. |
 
@@ -118,6 +118,9 @@ Dersler senin dosyalarınla yapılır; uygulamanın içinde hazır film, dizi ve
 2. Dili seç, **Dosya ekle**'ye bas. Başlamak için bir altyazı (`.srt`) yeter.
 3. Ses veya video da ekleyeceksen altyazıyla aynı adı ver: `bolum1.srt` ve `bolum1.mp3`.
 4. Dosyaya dokun ya da sohbette "İngilizce çalışalım" de.
+5. Kalıp veya kelime listen varsa pdf ya da yazı olarak ekle (`look for - aramak` gibi), seviyeni seç ve
+   **Yeni cümlelerle çalış**'a bas. Taranmış, yani resim olan pdf okunamaz; pdf için Android 15 gerekir.
+6. Çalışma yöntemini anlatan yazını **Yöntem** bölümüne ekle. Yako anladığını özetler, onaylarsan öyle çalışır.
 
 ```text
 ogrenme/
@@ -149,8 +152,10 @@ kendi dosyaların git'e girmez.
   seni tanısın diye söylediğin her sözle birlikte gönderilirler. Yalnızca telefon kilitliyken
   gönderilmezler. Gizli kalması gerekeni hafızaya aldırma. Unutturduğun bilgi telefondan silinir;
   daha önce gönderilmiş olanı geri alamayız.
-- **Dil dersinde Gemini'ye hiçbir şey gitmez.** Ders dosyaların telefonundan çıkmaz. Yalnızca sesin,
-  sohbetteki gibi telefonun konuşma tanıma hizmetiyle yazıya çevrilir.
+- **Ders dosyaların telefonundan çıkmaz.** Kalıplar ve çalışma yöntemin telefonda çıkarılır. Yalnızca
+  "Yeni cümlelerle çalış" dediğinde ve hazır cümle azaldığında, seçilen en çok 24 kısa kalıp ve 14 kelime
+  Gemini'ye gider; aralarında zorlandığın kelimeler de olabilir. Kendi dosyanla yapılan derste Gemini
+  kullanılmaz. Derste sesin, sohbetteki gibi telefonun konuşma tanıma hizmetiyle yazıya çevrilir.
 - **Yedek dosyası şifresizdir.** Hatırlatmaların, notların, listelerin, ders kelimelerin ve hafızan içinde düz yazı
   olarak durur; dosyayı açan herkes okuyabilir. Nereye kaydettiğine dikkat et. Gemini anahtarın
   yedeğe girmez.
@@ -206,7 +211,7 @@ Testler için: `flutter test`
 - [x] Hafıza: hatırlasın, "bunu unut" deyince silsin
 - [x] Kütüphane
 - [x] Dil modu: dinleme ve gölgeleme
-- [ ] Dil modu: kalıplar ve yeni cümleler
+- [x] Dil modu: kalıplar ve yeni cümleler
 - [ ] Dil modu: yabancı dilde sohbet
 - [ ] "Hey Yako" için pil ölçümü
 - [ ] Sabah ve akşam özeti

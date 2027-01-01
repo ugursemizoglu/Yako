@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -52,6 +54,7 @@ class LibraryBridge(private val activity: Activity, messenger: BinaryMessenger) 
                 }
             }
             "read" -> work(result) { read(uriOf(path, name)) }
+            "readPdf" -> work(result) { readPdf(uriOf(path, name)) }
             "write" -> work(result) {
                 put(path, name, replace = true, call.argument<ByteArray>("bytes")!!.inputStream())
             }
@@ -288,6 +291,24 @@ class LibraryBridge(private val activity: Activity, messenger: BinaryMessenger) 
         return bytes.toByteArray()
     }
 
+    /** PDF'teki yazı; Android 15'ten eskisinde telefonun yazı okuyucusu yok. */
+    private fun readPdf(uri: Uri): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return ""
+        val file = resolver.openFileDescriptor(uri, "r") ?: throw IOException()
+        return file.use {
+            PdfRenderer(it).use { pdf ->
+                buildString {
+                    for (i in 0 until minOf(pdf.pageCount, MAX_PAGES)) {
+                        pdf.openPage(i).use { page ->
+                            page.textContents.forEach { part -> append(part.text).append('\n') }
+                        }
+                        if (length > MAX_TEXT) break
+                    }
+                }
+            }
+        }
+    }
+
     private fun nameOf(uri: Uri) =
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
@@ -320,6 +341,7 @@ class LibraryBridge(private val activity: Activity, messenger: BinaryMessenger) 
         const val STORAGE = "com.android.externalstorage.documents"
         const val PICK = 4106
         const val CHOOSE = 4107
+        const val MAX_PAGES = 300
         const val MAX_TEXT = 5 * 1024 * 1024
     }
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -11,6 +12,8 @@ import '../tasks/turkish.dart';
 import '../voice/voice.dart';
 import 'compare.dart';
 import 'lesson_store.dart';
+import 'method.dart';
+import 'producer.dart';
 import 'teaser.dart';
 
 /// Derste çalışılacak bir cümle.
@@ -22,6 +25,11 @@ class LessonLine {
     this.media,
     this.next,
     this.review,
+    this.meaning,
+    this.made,
+    this.step = Step.shadow,
+    this.extra = false,
+    this.parts = const [],
   });
 
   final String text;
@@ -36,6 +44,63 @@ class LessonLine {
 
   /// Tekrar zamanı gelen kelime için soruluyorsa.
   final StudyWord? review;
+
+  /// Üretilmiş cümlenin Türkçesi.
+  final String? meaning;
+
+  /// Bitince çalışılmış sayılacak üretilmiş cümle.
+  final String? made;
+
+  final Step step;
+
+  /// Aynı cümlenin başka bir adımı; cümle sayısına katılmaz.
+  final bool extra;
+
+  /// Dinleyip anlatırken çalınacak cümleler.
+  final List<LessonLine> parts;
+}
+
+/// Cümleleri yöntemin adımlarına dizer.
+List<LessonLine> arrange(
+  List<LessonLine> sentences,
+  List<Step> steps,
+  Map<String, String> chunks,
+) {
+  final main = steps.contains(Step.shadow) ? Step.shadow : Step.listen;
+  // Anlatmak ve kalıp, cümleyle en az bir kez karşılaşmayı gerektirir.
+  final order = [if (!steps.contains(main)) main, ...steps];
+  return [
+    for (final step in order)
+      ...switch (step) {
+        Step.listen || Step.shadow => [
+          for (final s in sentences)
+            LessonLine(
+              s.text,
+              from: s.from,
+              to: s.to,
+              media: s.media,
+              next: step == main ? s.next : null,
+              made: step == main ? s.made : null,
+              meaning: s.meaning,
+              step: step,
+              extra: step != main,
+            ),
+        ],
+        Step.chunk => [
+          for (final c in {for (final s in sentences) ?chunks[s.text]})
+            LessonLine(c, step: step, extra: true),
+        ],
+        Step.retell => [
+          for (var i = 0; i < sentences.length; i += 3)
+            LessonLine(
+              [for (final s in sentences.skip(i).take(3)) s.text].join(' '),
+              parts: sentences.skip(i).take(3).toList(),
+              step: step,
+              extra: true,
+            ),
+        ],
+      },
+  ];
 }
 
 enum LessonMode { listen, shadow }
@@ -122,6 +187,7 @@ class Lesson extends ChangeNotifier {
   bool _disposed = false;
   LessonCommand? _request;
   bool _noMedia = false;
+  Step? _announced;
 
   /// Son dinlemenin sonu yetişmedi mi?
   bool _cut = false;
@@ -151,20 +217,35 @@ class Lesson extends ChangeNotifier {
     _request = null;
     unawaited(_awake(true));
     try {
-      if (mode == LessonMode.shadow && practised == 0) {
-        await _say('Dinle, sonra aynısını söyle.', session);
-        // Girişi kesmek cümleyi geçmek değildir.
-        if (_request == LessonCommand.skip) _request = null;
-      }
+      if (practised == 0) _announced = null;
       while (_on(session) && line != null) {
-        final go = mode == LessonMode.listen
-            ? await _listenLine(line!, session)
-            : await _shadowLine(line!, session);
+        final now = line!;
+        if (mode == LessonMode.listen && now.extra) {
+          index++;
+          continue;
+        }
+        if (mode == LessonMode.shadow && _announced != now.step) {
+          _announced = now.step;
+          await _say(switch (now.step) {
+            Step.listen => 'Önce yalnızca dinle.',
+            Step.chunk => 'Şimdi kalıpları tekrar et.',
+            Step.shadow => 'Dinle, sonra aynısını söyle.',
+            Step.retell => 'Şimdi dinle, sonra kendi cümlelerinle anlat.',
+          }, session);
+          // Girişi kesmek cümleyi geçmek değildir.
+          if (_request == LessonCommand.skip) _request = null;
+        }
+        final go = mode == LessonMode.listen || now.step == Step.listen
+            ? await _listenLine(now, session)
+            : now.step == Step.retell
+            ? await _retellLine(now, session)
+            : await _shadowLine(now, session);
         if (!_on(session) || !go) return;
-        if ((file, line!.next) case (final file?, final next?)) {
+        if ((file, now.next) case (final file?, final next?)) {
           await store.leave(language, file, next);
         }
-        practised++;
+        if (now.made case final made?) await store.useMade(language, made);
+        if (!now.extra) practised++;
         if (!_on(session)) return;
         index++;
         result = null;
@@ -310,6 +391,86 @@ class Lesson extends ChangeNotifier {
             command = _request;
             if (command == null) continue;
           }
+        }
+      }
+      _request = null;
+      switch (command) {
+        case LessonCommand.skip:
+          return true;
+        case LessonCommand.finish:
+          await _close(session);
+          return false;
+        case LessonCommand.emergency:
+          await _emergency();
+          return false;
+        case LessonCommand.mute:
+          teaser.muted = true;
+          await _say('Tamam, sustum.', session);
+        case LessonCommand.slower:
+          rate = slow;
+        case LessonCommand.repeat:
+          break;
+      }
+    }
+    return false;
+  }
+
+  /// Birkaç cümle dinletir, kullanıcı kendi sözleriyle anlatır. Doğru yanlış
+  /// demez; hangi kelimeleri kullandığını söyler.
+  Future<bool> _retellLine(LessonLine line, int session) async {
+    final wanted = contentWords([for (final p in line.parts) p.text], language);
+    var rate = 1.0;
+    var silences = 0;
+    var lost = 0;
+    while (_on(session)) {
+      for (final part in line.parts) {
+        await _play(part, rate, session);
+      }
+      // Anlatırken durup düşünülür; susana kadar birkaç kez dinlenir.
+      final told = <String>[];
+      while (_on(session) && _request == null && told.length < 4) {
+        final text = await _hear(language.tag, session);
+        if (text == null) break;
+        told.add(text);
+        heard = told.join(' ');
+        if (_calls112(text)) _request = LessonCommand.emergency;
+      }
+      if (!_on(session)) return false;
+      var command = _take();
+      if (command == null && told.isEmpty) {
+        if (++silences < 2) continue;
+        notice = 'Seni duyamadım, ara verdim.';
+        return false;
+      }
+      if (command == null) {
+        final said = told
+            .join(' ')
+            .split(RegExp(r'\s+'))
+            .map(plainWord)
+            .toSet();
+        final used = wanted.where(said.contains).toList();
+        if (used.isNotEmpty) {
+          final left = wanted.where((w) => !said.contains(w)).take(4);
+          await _say(
+            used.length * 2 >= wanted.length
+                ? 'Güzel anlattın.'
+                : 'Tamam, anlattın. Birkaç kelime daha katabilirsin.',
+            session,
+            praise: used.length * 2 >= wanted.length,
+            shown: [
+              'Kullandıkların: ${used.join(', ')}',
+              if (left.isNotEmpty)
+                'Şunları da katabilirsin: ${left.join(', ')}',
+            ].join('\n'),
+          );
+          command = _take();
+          if (command == null) return _on(session);
+        } else if (++lost > 2) {
+          await _say('Buna sonra döneriz, geçiyorum.', session);
+          return true;
+        } else {
+          command = await _askTurkish(session) ?? LessonCommand.repeat;
+          heard = '';
         }
       }
       _request = null;
@@ -527,15 +688,20 @@ class Lessons {
     required this.planner,
     required this.store,
     required this.library,
+    this.producer,
   });
 
   static const sentences = 10;
+
+  /// Yöntem birkaç adımlıysa ders uzamasın.
+  static const fewer = 6;
   static const reviews = 5;
 
   final Voice voice;
   final TaskPlanner planner;
   final LessonStore store;
   final Library library;
+  final Producer? producer;
 
   Lesson? _current;
 
@@ -544,32 +710,159 @@ class Lessons {
 
   /// [item] null ise yalnızca tekrar zamanı gelen kelimeler çalışılır.
   Future<Lesson> open(Language language, LibraryItem? item) async {
-    final due = (await store.due(language, planner.now())).take(reviews);
+    final steps = await store.steps(language) ?? const [Step.shadow];
     final lines = [
-      for (final w in due) LessonLine(w.sentence, review: w),
+      ...await _reviews(language),
       if (item?.text case final file?)
-        ...await _fresh(language, file, item!.media),
+        ...await _arranged(
+          language,
+          await _fresh(language, file, item!.media, _most(steps)),
+          steps,
+        ),
     ];
     if (lines.isEmpty) {
       throw const TaskException('Burada çalışılacak cümle bulamadım.');
     }
+    return _start(language, item?.name ?? 'Kelime tekrarı', lines, item?.text);
+  }
+
+  static int _most(List<Step> steps) =>
+      steps.length > 1 ||
+          steps.contains(Step.chunk) ||
+          steps.contains(Step.retell)
+      ? fewer
+      : sentences;
+
+  Future<List<LessonLine>> _reviews(Language language) async => [
+    for (final w in (await store.due(language, planner.now())).take(reviews))
+      LessonLine(w.sentence, review: w),
+  ];
+
+  Future<Lesson> _start(
+    Language language,
+    String title,
+    List<LessonLine> lines,
+    String? file,
+  ) async {
     return _current = Lesson(
       voice: voice,
       planner: planner,
       store: store,
       library: library,
       language: language,
-      title: item?.name ?? 'Kelime tekrarı',
+      title: title,
       lines: lines,
       teaser: Teaser(await store.tease(), language),
-      file: item?.text,
+      file: file,
     );
+  }
+
+  /// Dosyadaki cümlelerin içinde geçen kalıplarla.
+  Future<List<LessonLine>> _arranged(
+    Language language,
+    List<LessonLine> lines,
+    List<Step> steps,
+  ) async {
+    final chunks = <String, String>{};
+    if (steps.contains(Step.chunk)) {
+      final all = [
+        for (final p in await library.phrases(language)) ...p.chunks,
+      ];
+      for (final l in lines) {
+        final key = ' ${sentenceKey(l.text)} ';
+        final found = all
+            .where((c) => key.contains(' ${sentenceKey(c)} '))
+            .firstOrNull;
+        if (found != null) chunks[l.text] = found;
+      }
+    }
+    return arrange(lines, steps, chunks);
+  }
+
+  /// Kalıplardan üretilmiş yeni cümlelerle ders. Hazır cümle azaldıysa önce
+  /// tek istekle yenilerini ürettirir.
+  Future<Lesson> openMade(Language language) async {
+    final steps =
+        await store.steps(language) ?? const [Step.chunk, Step.shadow];
+    final most = _most(steps);
+    List<MadeSentence> ready(List<MadeSentence> all) =>
+        all.where((m) => !m.used).toList();
+    var stock = ready(await store.made(language));
+    if (stock.length < most) {
+      try {
+        await produce(language);
+      } on TaskException {
+        // İnternet yoksa eldekiler çalışılır.
+        if (stock.isEmpty) rethrow;
+      }
+      stock = ready(await store.made(language));
+    }
+    final now = stock.take(most).toList();
+    return _start(language, 'Yeni cümleler', [
+      ...await _reviews(language),
+      ...arrange(
+        [
+          for (final m in now)
+            LessonLine(m.text, meaning: m.meaning, made: m.text),
+        ],
+        steps,
+        {for (final m in now) m.text: m.chunk},
+      ),
+    ], null);
+  }
+
+  /// Seçilen kalıplar ve kelimelerle yaklaşık 30 cümle ürettirir, saklar.
+  Future<int> produce(Language language) async {
+    final found = await library.phrases(language);
+    final old = await store.made(language);
+    final used = <String, int>{};
+    for (final m in old) {
+      final key = sentenceKey(m.chunk);
+      used[key] = (used[key] ?? 0) + 1;
+    }
+    final chunks = pickMixed(
+      [for (final p in found) p.chunks],
+      Producer.mostChunks,
+      used: used,
+      random: Random(),
+    );
+    if (chunks.isEmpty) {
+      throw const TaskException(
+        'Dosyalarında kalıp bulamadım. Bir altyazı, yazı ya da yazısı '
+        'seçilebilen bir pdf ekler misin?',
+      );
+    }
+    final hard = [
+      for (final w in await store.words())
+        if (w.language == language) w.word,
+    ];
+    final usedWords = <String, int>{};
+    for (final m in old) {
+      for (final w in sentenceKey(m.text).split(' ')) {
+        usedWords[w] = (usedWords[w] ?? 0) + 1;
+      }
+    }
+    final fresh = await producer!.make(
+      language: language,
+      level: await store.level(language),
+      chunks: chunks,
+      words: pickMixed(
+        [hard, for (final p in found) p.words],
+        Producer.mostWords,
+        used: usedWords,
+        random: Random(),
+      ),
+      known: {for (final m in old) sentenceKey(m.text)},
+    );
+    await store.addMade(fresh);
+    return fresh.length;
   }
 
   Future<List<LessonLine>> _fresh(
     Language language,
     String file,
     String? media,
+    int most,
   ) async {
     final all = await library.sentences(language, file);
     final uri = media == null ? null : await library.mediaUri(language, media);
@@ -584,7 +877,7 @@ class Lessons {
             media: all[i].from == null ? null : uri,
             next: i + 1,
           ),
-    ].take(sentences).toList();
+    ].take(most).toList();
 
     final rest = from(await store.place(language, file));
     return rest.isEmpty ? from(0) : rest; // Dosya bittiyse başa döner.

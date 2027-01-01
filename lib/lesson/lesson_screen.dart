@@ -7,6 +7,7 @@ import '../character/yako_view.dart';
 import '../tasks/phone.dart';
 import 'compare.dart';
 import 'lesson.dart';
+import 'method.dart' as method;
 
 class LessonScreen extends StatefulWidget {
   const LessonScreen({super.key, required this.lesson, this.autoStart = false});
@@ -151,26 +152,44 @@ class _LessonScreenState extends State<LessonScreen> {
       else if (line != null) ...[
         Text(
           '${line.review == null ? '' : 'Tekrar · '}'
+          '${line.step == method.Step.shadow ? '' : '${line.step.title} · '}'
           '${lesson.index + 1} / ${lesson.lines.length}',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyMedium,
         ),
         const SizedBox(height: 8),
-        Wrap(
-          alignment: WrapAlignment.center,
-          children: [
-            for (final (i, word) in line.text.split(RegExp(r'\s+')).indexed)
-              _word(theme, word, lesson.result?.states.elementAtOrNull(i)),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Bilmediğin kelimeye dokun, sonra sorayım.',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+        if (line.step == method.Step.retell)
+          // Yazı görünürse anlatmak okumaya döner.
+          Text(
+            '${line.parts.length} cümle dinle, sonra kendi cümlelerinle anlat.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineSmall,
+          )
+        else
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              for (final (i, word) in line.text.split(RegExp(r'\s+')).indexed)
+                _word(theme, word, lesson.result?.states.elementAtOrNull(i)),
+            ],
           ),
-        ),
+        if (line.meaning case final meaning?) ...[
+          const SizedBox(height: 4),
+          Text(
+            meaning,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyLarge,
+          ),
+        ],
+        const SizedBox(height: 4),
+        if (line.step != method.Step.retell)
+          Text(
+            'Bilmediğin kelimeye dokun, sonra sorayım.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
         if (lesson.heard.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(

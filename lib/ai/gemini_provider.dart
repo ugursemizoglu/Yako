@@ -12,6 +12,7 @@ class GeminiProvider implements ChatProvider {
     http.Client? client,
     this.timeout = const Duration(seconds: 15),
     this.retryDelay = const Duration(seconds: 1),
+    this.maxTokens = 2048,
   }) : _client = client ?? http.Client();
 
   final String _apiKey;
@@ -20,6 +21,7 @@ class GeminiProvider implements ChatProvider {
   /// Tek bir denemenin süresi; gecikirse bir kez daha denenir.
   final Duration timeout;
   final Duration retryDelay;
+  final int maxTokens;
   final http.Client _client;
 
   @override
@@ -60,7 +62,7 @@ class GeminiProvider implements ChatProvider {
                 },
               ],
             // Uzun bir anlatı ayrılırken tek cevapta çok işlev çağrılır.
-            'generationConfig': {'maxOutputTokens': 2048},
+            'generationConfig': {'maxOutputTokens': maxTokens},
           }),
         )
         .timeout(timeout);

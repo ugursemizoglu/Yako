@@ -4,6 +4,7 @@ import '../notes/store.dart';
 import '../tasks/phone.dart';
 import 'files.dart';
 import 'language.dart';
+import 'phrases.dart';
 import 'text.dart';
 
 enum Shelf {
@@ -22,7 +23,7 @@ enum FileState {
   noSubtitle('altyazısı yok'),
   noVideo('videosu yok, sesi ben okurum'),
   unreadable('okunamadı'),
-  later('Dil 2\'de kullanılacak');
+  phrases('kalıpları kullanılıyor');
 
   const FileState(this.label);
   final String label;
@@ -51,14 +52,15 @@ class LibraryItem {
   /// Cümlelerin çalınacağı ses veya video; yoksa telefonun sesi okur.
   final String? media;
 
-  /// Cümle sayısı.
+  /// Cümle sayısı; PDF'te kalıp ve kelime sayısı.
   final int count;
 }
 
 /// "ogrenme" klasöründeki dosyalar. Dosyalar telefondan çıkmaz.
 class Library {
   Library(this.files, Store store)
-    : _cache = JsonFile(store, 'kutuphane', 'Kütüphane');
+    : _cache = JsonFile(store, 'kutuphane', 'Kütüphane'),
+      _phraseCache = JsonFile(store, 'kaliplar', 'Kalıp');
 
   static const links = 'linkler.txt';
   static const _plain = {'txt', 'md'};
@@ -71,6 +73,9 @@ class Library {
 
   /// Okunmuş dosyaların cümle sayıları; değişmeyen dosya yeniden okunmaz.
   final JsonFile _cache;
+
+  /// Dosyalardan çıkarılmış kalıplar; aynı şekilde.
+  final JsonFile _phraseCache;
 
   static List<String> _path(Language language, Shelf shelf) => [
     language.id,
@@ -104,7 +109,7 @@ class Library {
         LibraryItem(
           f.name,
           f.size > 0 && accepts(Shelf.method, f.name)
-              ? FileState.later
+              ? FileState.ready
               : FileState.unreadable,
         ),
     ],
@@ -117,7 +122,13 @@ class Library {
 
   Future<List<LibraryItem>> _materials(Language language) async {
     final found = _sorted(await files.list(_path(language, Shelf.material)));
-    final counts = await _counts(language, found);
+    // İlk taramada dosya hem cümleler hem kalıplar için bir kez okunur.
+    final texts = <String, String>{};
+    final counts = await _counts(language, found, texts);
+    final phrases = {
+      for (final p in await _phrases(language, found, texts))
+        p.file: p.chunks.length + p.words.length,
+    };
     bool usable(FolderFile f) => (counts[f.name] ?? 0) > 0;
     final subtitles = [
       for (final f in found)
@@ -136,7 +147,14 @@ class Library {
       final type = _extension(f.name);
       final count = counts[f.name] ?? 0;
       if (f.size == 0) return LibraryItem(f.name, FileState.unreadable);
-      if (type == 'pdf') return LibraryItem(f.name, FileState.later);
+      if (type == 'pdf') {
+        final count = phrases[f.name] ?? 0;
+        return LibraryItem(
+          f.name,
+          count > 0 ? FileState.phrases : FileState.unreadable,
+          count: count,
+        );
+      }
       if (_media.contains(type)) {
         final text = subtitleOf(_base(f.name));
         return text == null
@@ -175,9 +193,91 @@ class Library {
     ];
   }
 
+  /// Materyallerdeki kalıplar. Telefonda çıkarılır.
+  Future<List<Phrases>> phrases(Language language) async => _phrases(
+    language,
+    _sorted(await files.list(_path(language, Shelf.material))),
+  );
+
+  Future<List<Phrases>> _phrases(
+    Language language,
+    List<FolderFile> found, [
+    Map<String, String> texts = const {},
+  ]) async {
+    List<Map<String, dynamic>> old;
+    try {
+      old = await _phraseCache.read((item) => item);
+    } on TaskException {
+      old = const []; // Yeniden çıkarılabilir.
+    }
+    final result = <Phrases>[];
+    final fresh = <Map<String, Object?>>[];
+    var changed = false;
+    for (final f in found) {
+      final type = _extension(f.name);
+      if (f.size == 0 ||
+          f.name.toLowerCase() == links ||
+          (type != 'srt' && type != 'pdf' && !_plain.contains(type))) {
+        continue;
+      }
+      // Çıkarma yolu değişince sürüm artar, dosyalar yeniden okunur.
+      final key = {..._key(language, f), 'surum': 3};
+      final known = old
+          .where((o) => key.entries.every((e) => o[e.key] == e.value))
+          .firstOrNull;
+      Phrases phrases;
+      if (known case {
+        'kalip': final List<dynamic> chunks,
+        'kelime': final List<dynamic> words,
+      }) {
+        phrases = Phrases(f.name, chunks.cast(), words.cast());
+      } else {
+        changed = true;
+        try {
+          phrases = extractPhrases(
+            f.name,
+            texts[f.name] ?? await text(language, Shelf.material, f.name),
+            language,
+            subtitle: type == 'srt',
+          );
+        } on TaskException {
+          phrases = Phrases(f.name, const [], const []);
+        }
+      }
+      result.add(phrases);
+      fresh.add({...key, 'kalip': phrases.chunks, 'kelime': phrases.words});
+    }
+    final others = old.where((o) => o['dil'] != language.id);
+    if (changed || others.length + fresh.length != old.length) {
+      try {
+        await _phraseCache.write([...others, ...fresh]);
+      } on TaskException {
+        // Sonraki açılışta yeniden çıkarılır.
+      }
+    }
+    return result;
+  }
+
+  /// Dosyanın yazısı; PDF okunamıyorsa boş.
+  Future<String> text(Language language, Shelf shelf, String name) async {
+    final path = _path(language, shelf);
+    return _extension(name) == 'pdf'
+        ? await files.readPdf(path, name)
+        : decodeText(await files.read(path, name), language.legacy);
+  }
+
+  /// Dosya değişince değişen kimlik.
+  static Map<String, Object?> _key(Language language, FolderFile f) => {
+    'dil': language.id,
+    'ad': f.name,
+    'boy': f.size,
+    'zaman': f.modified,
+  };
+
   Future<Map<String, int>> _counts(
     Language language,
     List<FolderFile> found,
+    Map<String, String> texts,
   ) async {
     List<Map<String, dynamic>> old;
     try {
@@ -185,12 +285,7 @@ class Library {
     } on TaskException {
       old = const []; // Yeniden hesaplanabilir.
     }
-    Map<String, Object?> key(FolderFile f) => {
-      'dil': language.id,
-      'ad': f.name,
-      'boy': f.size,
-      'zaman': f.modified,
-    };
+    Map<String, Object?> key(FolderFile f) => _key(language, f);
     final counts = <String, int>{};
     final fresh = <Map<String, Object?>>[];
     var changed = false;
@@ -207,7 +302,12 @@ class Library {
       } else {
         changed = true;
         try {
-          count = (await sentences(language, f.name)).length;
+          final source = texts[f.name] = await text(
+            language,
+            Shelf.material,
+            f.name,
+          );
+          count = _split(f.name, source).length;
         } on TaskException {
           count = 0;
         }
@@ -227,12 +327,11 @@ class Library {
   }
 
   Future<List<Sentence>> sentences(Language language, String name) async {
-    final text = decodeText(
-      await files.read(_path(language, Shelf.material), name),
-      language.legacy,
-    );
-    return _extension(name) == 'srt' ? parseSrt(text) : parsePlain(text);
+    return _split(name, await text(language, Shelf.material, name));
   }
+
+  static List<Sentence> _split(String name, String text) =>
+      _extension(name) == 'srt' ? parseSrt(text) : parsePlain(text);
 
   Future<String> mediaUri(Language language, String name) =>
       files.uri(_path(language, Shelf.material), name);
