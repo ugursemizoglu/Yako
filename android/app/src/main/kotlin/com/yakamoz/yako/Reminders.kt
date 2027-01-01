@@ -33,10 +33,25 @@ object Reminders {
         val next: Long = at,
         val rounds: Int = 0,
         val repeat: String? = null,
+        /** Ders teklifiyse dilin klasör adı ("ingilizce"); "Başla" denince açılır. */
+        val study: String? = null,
     ) {
         /** Cevaplanmasa da sıradaki yineleme çalmalı. */
-        val ringsAgain get() = rounds < ROUNDS || repeat != null
+        val ringsAgain get() = rounds < limit || repeat != null
+
+        /** Ders teklifi üstelemez, bir kez söylenir. */
+        val limit get() = if (study == null) ROUNDS else 1
+
+        /** Söylenecek ve bildirimde görünecek söz. */
+        val question
+            get() = when (study) {
+                null -> text
+                else -> "${TITLES[study] ?: "Ders"} vakti geldi. Başlayalım mı?"
+            }
     }
+
+    private val TITLES =
+        mapOf("ingilizce" to "İngilizce", "rusca" to "Rusça", "almanca" to "Almanca")
 
     private const val ROUNDS = 5
     private const val GAP_MS = 2 * 60_000L
@@ -44,6 +59,11 @@ object Reminders {
 
     /** Telefon açılır açılmaz konuşmasın; ses motoru da hazır olsun. */
     private const val BOOT_DELAY_MS = 20_000L
+
+    const val EXTRA_STUDY = "yako.study"
+
+    /** "Başla" denen ders teklifinin kimliği; Dart alana kadar durur. */
+    var offered: Int? = null
 
     private const val KEY = "list"
     private const val CHANNEL = "hatirlatma_sesli"
@@ -71,6 +91,7 @@ object Reminders {
                 item.getInt("id"), at, item.getString("text"),
                 item.optLong("next", at), item.optInt("rounds"),
                 if (item.has("repeat")) item.getString("repeat") else null,
+                if (item.has("study")) item.getString("study") else null,
             )
         }.sortedBy { it.at }
     }
@@ -78,11 +99,11 @@ object Reminders {
     fun find(context: Context, id: Int) = all(context).find { it.id == id }
 
     @Synchronized
-    fun add(context: Context, at: Long, text: String, repeat: String?) {
+    fun add(context: Context, at: Long, text: String, repeat: String?, study: String?) {
         val list = all(context)
         val first = Repeat.parse(repeat)?.first(at, System.currentTimeMillis()) ?: at
         val id = (list.maxOfOrNull { it.id } ?: 0) + 1
-        val reminder = Reminder(id, first, text, repeat = repeat)
+        val reminder = Reminder(id, first, text, repeat = repeat, study = study)
         save(context, list + reminder)
         schedule(context, reminder)
     }
@@ -138,9 +159,9 @@ object Reminders {
             val latest = repeat.latest(old.at, now)
             if (latest != old.at) old = old.copy(at = latest, rounds = 0)
         }
-        if (old.rounds >= ROUNDS) return
+        if (old.rounds >= old.limit) return
         val rounds = old.rounds + 1
-        val next = if (rounds < ROUNDS) now + GAP_MS else repeat?.next(old.at) ?: now
+        val next = if (rounds < old.limit) now + GAP_MS else repeat?.next(old.at) ?: now
         val reminder = update(context, old.copy(next = next, rounds = rounds))
         if (reminder.ringsAgain) schedule(context, reminder)
         show(context, reminder)
@@ -199,20 +220,36 @@ object Reminders {
         )
         fun button(title: String, action: String) =
             Notification.Action.Builder(null, title, pending(context, reminder.id, action)).build()
-        manager.notify(
-            NOTIFICATION_BASE + reminder.id,
-            builder.setSmallIcon(R.drawable.ic_wake)
-                .setContentTitle("Yako hatırlatıyor")
-                .setContentText(reminder.text)
-                .setStyle(Notification.BigTextStyle().bigText(reminder.text))
-                .setCategory(Notification.CATEGORY_REMINDER)
+        builder.setSmallIcon(R.drawable.ic_wake)
+            .setContentText(reminder.question)
+            .setStyle(Notification.BigTextStyle().bigText(reminder.question))
+            .setCategory(Notification.CATEGORY_REMINDER)
+        if (reminder.study == null) {
+            builder.setContentTitle("Yako hatırlatıyor")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .addAction(button("Tamam", ReminderReceiver.DONE))
                 .addAction(button("10 dk ertele", ReminderReceiver.SNOOZE))
-                .build(),
-        )
+        } else {
+            val begin = PendingIntent.getActivity(
+                context, NOTIFICATION_BASE + reminder.id, studyIntent(context, reminder.id),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.setContentTitle("Ders zamanı")
+                .setContentIntent(begin)
+                .addAction(Notification.Action.Builder(null, "Başla", begin).build())
+                .addAction(button("10 dk ertele", ReminderReceiver.SNOOZE))
+                .addAction(button("Bugün olmaz", ReminderReceiver.DONE))
+        }
+        manager.notify(NOTIFICATION_BASE + reminder.id, builder.build())
     }
+
+    /** Uygulamayı açar; ders teklifini Dart "offered" ile alır. */
+    fun studyIntent(context: Context, id: Int): Intent =
+        Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(WakeService.EXTRA_WOKEN, true)
+            .putExtra(EXTRA_STUDY, id)
 
     /** Bildirimi kaldırır, söyleniyorsa susturur. */
     private fun clear(context: Context, id: Int) {
@@ -231,7 +268,7 @@ object Reminders {
             json.put(
                 JSONObject().put("id", it.id).put("at", it.at).put("text", it.text)
                     .put("next", it.next).put("rounds", it.rounds)
-                    .putOpt("repeat", it.repeat),
+                    .putOpt("repeat", it.repeat).putOpt("study", it.study),
             )
         }
         prefs(context).edit().putString(KEY, json.toString()).commit()

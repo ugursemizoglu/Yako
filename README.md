@@ -44,7 +44,7 @@ her dediğini de onaylamaz. 😏
 | 🧠 **"Kafam karışık"** | Aklındakileri dağınık da olsa anlat, "bu kadar" de. Yako not, iş, alışveriş ve hatırlatma olarak ayırır, okur, onaylarsan kaydeder. "Dişçi salı günü" diye düzeltebilirsin. |
 | 💙 **Hafıza** | "Bunu unutma, kızımın adı Elif" de; sonraki sohbetlerde de bilsin. "Hakkımda ne biliyorsun?" deyince sayar, "bunu unut" deyince siler. Ayarlardan da görüp silebilirsin. |
 | 📚 **Kütüphane** | Çalışma dosyalarını telefonundaki "ogrenme" klasöründen gösterir: altyazı, ses, video, pdf, yazı ve link ekle; hangisinin hazır olduğunu gör. |
-| 🎧 **Dil modu** | Kendi altyazı ve ses dosyalarınla dinleme ve gölgeleme: Yako cümleyi çalar, sen tekrar edersin, eksik ve yanlış kelimeyi söyler, zor kelimeleri günler sonra yine sorar. Dosyalarındaki kalıplardan seviyene göre yeni cümleler kurdurur. Gölgeleme, kalıp ve dinle-anlat yöntemleriyle ya da kendi yöntem dosyanla çalışırsın. İngilizce, Rusça, Almanca. |
+| 🎧 **Dil modu** | Kendi altyazı ve ses dosyalarınla dinleme ve gölgeleme: Yako cümleyi çalar, sen tekrar edersin, eksik ve yanlış kelimeyi söyler, zor kelimeleri günler sonra yine sorar. Dosyalarındaki kalıplardan seviyene göre yeni cümleler kurdurur. Gölgeleme, kalıp ve dinle-anlat yöntemleriyle ya da kendi yöntem dosyanla çalışırsın. "Günün dersi" 10 dakikadır: dinleme, tekrar ve o dilde kısa bir sohbet; anlattıklarını sonunda üç doğru cümleyle yazar. İstersen her gün seçtiğin saatte dersi teklif eder. İngilizce, Rusça, Almanca. |
 | 📅 **Takvim** | Etkinliği doldurur, sen kaydedersin. |
 | 📱 **Uygulama aç, "kapat" de** | Uygulamayı açar; "kapat" deyince medyayı durdurup ana ekrana döner. Küçük pencerede oynayan video durur ama pencere ekranda kalabilir. |
 
@@ -82,7 +82,7 @@ Hepsi kodla çizilir, resim dosyası kullanılmaz: [`yako_painter.dart`](lib/cha
 "YouTube'u aç."
 "Kafam karışık."                  →  anlat, "bu kadar" de, Yako ayırsın
 "Kahveyi şekersiz içerim, bunu unutma."
-"İngilizce çalışalım."              →  kaldığın dosyadan ders başlar
+"İngilizce çalışalım."              →  kaldığın dosyadan günün dersi başlar
 "Kapat."
 ```
 
@@ -154,8 +154,8 @@ kendi dosyaların git'e girmez.
   daha önce gönderilmiş olanı geri alamayız.
 - **Ders dosyaların telefonundan çıkmaz.** Kalıplar ve çalışma yöntemin telefonda çıkarılır. Yalnızca
   "Yeni cümlelerle çalış" dediğinde ve hazır cümle azaldığında, seçilen en çok 24 kısa kalıp ve 14 kelime
-  Gemini'ye gider; aralarında zorlandığın kelimeler de olabilir. Kendi dosyanla yapılan derste Gemini
-  kullanılmaz. Derste sesin, sohbetteki gibi telefonun konuşma tanıma hizmetiyle yazıya çevrilir.
+  Gemini'ye gider; aralarında zorlandığın kelimeler de olabilir. Ders sohbetinde söylediklerin ve o
+  günün en çok 8 kalıbı da Gemini'ye gider. Dinleme ve gölgelemede Gemini kullanılmaz. Derste sesin, sohbetteki gibi telefonun konuşma tanıma hizmetiyle yazıya çevrilir.
 - **Yedek dosyası şifresizdir.** Hatırlatmaların, notların, listelerin, ders kelimelerin ve hafızan içinde düz yazı
   olarak durur; dosyayı açan herkes okuyabilir. Nereye kaydettiğine dikkat et. Gemini anahtarın
   yedeğe girmez.
@@ -187,7 +187,7 @@ flowchart LR
 | [`lib/character`](lib/character) | Yako'nun çizimi ve halleri |
 | [`lib/talk`](lib/talk) | Sohbet akışı ve ana ekran |
 | [`lib/tasks`](lib/tasks) | Telefon işleri, onaylar, Türkçe tarih ve isim eşleştirme |
-| [`lib/lesson`](lib/lesson) | Dil dersi: karşılaştırma, takılma, kelime tekrarı |
+| [`lib/lesson`](lib/lesson) | Dil dersi: karşılaştırma, takılma, kelime tekrarı, sohbet |
 | [`lib/library`](lib/library) | Kütüphane: klasör, altyazı okuma, dosya durumları |
 | [`lib/memory`](lib/memory) | Ayarlardaki hafıza listesi |
 | [`lib/ai`](lib/ai) | Kişilik ve yapay zeka bağlantısı (sağlayıcı değiştirilebilir) |
@@ -212,7 +212,7 @@ Testler için: `flutter test`
 - [x] Kütüphane
 - [x] Dil modu: dinleme ve gölgeleme
 - [x] Dil modu: kalıplar ve yeni cümleler
-- [ ] Dil modu: yabancı dilde sohbet
+- [x] Dil modu: yabancı dilde sohbet
 - [ ] "Hey Yako" için pil ölçümü
 - [ ] Sabah ve akşam özeti
 - [ ] DeepSeek ve yerel Ollama desteği

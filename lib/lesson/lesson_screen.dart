@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../character/yako_mood.dart';
 import '../character/yako_view.dart';
 import '../tasks/phone.dart';
+import 'chat.dart';
 import 'compare.dart';
 import 'lesson.dart';
 import 'method.dart' as method;
@@ -85,6 +86,8 @@ class _LessonScreenState extends State<LessonScreen> {
 
   YakoMood get _mood => switch (lesson.phase) {
     LessonPhase.listening => YakoMood.listening,
+    LessonPhase.thinking => YakoMood.thinking,
+    _ when lesson.turn?.kind == TurnKind.help => YakoMood.heartfelt,
     LessonPhase.speaking =>
       lesson.praised || lesson.teased ? YakoMood.happy : YakoMood.speaking,
     LessonPhase.done => YakoMood.happy,
@@ -149,7 +152,31 @@ class _LessonScreenState extends State<LessonScreen> {
           textAlign: TextAlign.center,
           style: theme.textTheme.titleLarge,
         )
-      else if (line != null) ...[
+      else if (lesson.chatting) ...[
+        Text(
+          'Sohbet',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium,
+        ),
+        if (lesson.turn case final turn? when !turn.isTurkish) ...[
+          const SizedBox(height: 8),
+          Text(
+            turn.text,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineSmall,
+          ),
+        ],
+        if (lesson.heard.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Duyduğum: ${lesson.heard}',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyLarge?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ] else if (line != null) ...[
         Text(
           '${line.review == null ? '' : 'Tekrar · '}'
           '${line.step == method.Step.shadow ? '' : '${line.step.title} · '}'
@@ -204,6 +231,19 @@ class _LessonScreenState extends State<LessonScreen> {
       if (lesson.said.isNotEmpty) ...[
         const SizedBox(height: 12),
         Text(lesson.said, textAlign: TextAlign.center, style: center),
+      ],
+      for (final (text, meaning) in lesson.summary) ...[
+        const SizedBox(height: 12),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.titleLarge,
+        ),
+        Text(
+          meaning,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyLarge,
+        ),
       ],
       if (lesson.hard.isNotEmpty && lesson.phase == LessonPhase.done) ...[
         const SizedBox(height: 12),
@@ -274,16 +314,21 @@ class _LessonScreenState extends State<LessonScreen> {
             runSpacing: 8,
             alignment: WrapAlignment.center,
             children: [
-              FilledButton.tonalIcon(
-                onPressed: () => lesson.start(LessonMode.listen),
-                icon: const Icon(Icons.headphones),
-                label: const Text('Yalnızca dinle'),
-              ),
+              if (lesson.chat == null)
+                FilledButton.tonalIcon(
+                  onPressed: () => lesson.start(LessonMode.listen),
+                  icon: const Icon(Icons.headphones),
+                  label: const Text('Yalnızca dinle'),
+                ),
               FilledButton.icon(
                 onPressed: () => lesson.start(LessonMode.shadow),
                 icon: const Icon(Icons.mic),
                 label: Text(
-                  lesson.phase == LessonPhase.ready ? 'Tekrarla' : 'Devam et',
+                  lesson.phase == LessonPhase.paused
+                      ? 'Devam et'
+                      : lesson.chat == null
+                      ? 'Tekrarla'
+                      : 'Başla',
                 ),
               ),
             ],
@@ -297,12 +342,19 @@ class _LessonScreenState extends State<LessonScreen> {
         children: [
           if (lesson.teased && !lesson.teaser.muted)
             button('Dalga geçme', Icons.sentiment_neutral, LessonCommand.mute),
+          if (lesson.chatting)
+            FilledButton.tonalIcon(
+              onPressed: () => unawaited(lesson.press(LessonCommand.turkish)),
+              icon: const Icon(Icons.translate),
+              label: const Text('Türkçe söyle'),
+            ),
           Wrap(
             alignment: WrapAlignment.center,
             children: [
               button('Yeniden', Icons.replay, LessonCommand.repeat),
               button('Yavaş', Icons.slow_motion_video, LessonCommand.slower),
-              button('Geç', Icons.skip_next, LessonCommand.skip),
+              if (!lesson.chatting)
+                button('Geç', Icons.skip_next, LessonCommand.skip),
             ],
           ),
           Wrap(

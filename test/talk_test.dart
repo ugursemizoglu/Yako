@@ -23,6 +23,7 @@ import 'package:yako/wake/wake_section.dart';
 import 'fake_files.dart';
 import 'fake_folder.dart';
 import 'fake_phone.dart';
+import 'fake_provider.dart';
 import 'fake_store.dart';
 import 'fake_voice.dart';
 
@@ -30,25 +31,6 @@ String textOf(ChatMessage m) => switch (m) {
   UserSaid(:final text) || YakoSaid(:final text) => text,
   TasksDone(:final results) => results.join(' / '),
 };
-
-class FakeProvider implements ChatProvider {
-  Future<String> Function() answer = () async => 'merhaba';
-  final calls = <List<ToolCall>>[];
-  final asked = <List<ChatMessage>>[];
-  final systems = <String>[];
-
-  @override
-  Future<ChatReply> reply({
-    required String system,
-    required List<ChatMessage> messages,
-    List<ToolSpec> tools = const [],
-  }) async {
-    asked.add(messages);
-    systems.add(system);
-    if (calls.isNotEmpty) return ChatReply('', calls: calls.removeAt(0));
-    return ChatReply(await answer());
-  }
-}
 
 class FakeKeyStore implements KeyStore {
   String? key;
@@ -401,6 +383,48 @@ void main() {
       await talk.stop();
       await pumpEventQueue();
       expect(phone.done, isEmpty);
+    });
+  });
+
+  group('ders teklifi', () {
+    final offer = Reminder(
+      5,
+      DateTime(2026, 12, 31, 20),
+      'İngilizce dersi',
+      study: 'ingilizce',
+    );
+
+    for (final (answer, done, opens) in [
+      ('başlayalım', 'tamam 5', true),
+      ('ertele', 'ertele 5', false),
+      ('bugün olmaz', 'tamam 5', false),
+      ('başlamayalım', 'tamam 5', false),
+      ('ingilizce çalışalım', 'tamam 5', true),
+    ]) {
+      test('cevap: $answer', () async {
+        final opened = <Language>[];
+        talk.onStudy = (l) {
+          opened.add(l);
+          talk.stop();
+        };
+        unawaited(talk.start());
+        await pumpEventQueue();
+        voice.script.add(answer);
+        expect(phone.onReminder!(offer), isTrue);
+        await pumpEventQueue(times: 100);
+        expect(voice.spoken.first, 'İngilizce vakti geldi. Başlayalım mı?');
+        expect(phone.done, [done]);
+        expect(opened, [if (opens) Language.english]);
+        await talk.stop();
+      });
+    }
+
+    test('ders açıkken sormaz', () async {
+      talk.studying = true;
+      expect(phone.onReminder!(offer), isTrue);
+      await pumpEventQueue();
+      expect(phone.done, ['tamam 5']);
+      expect(voice.spoken, isEmpty);
     });
   });
 

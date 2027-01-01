@@ -67,8 +67,25 @@ class FakePhone implements PhoneActions {
   @override
   Future<void> close() => _do('kapat');
   @override
-  Future<void> remind(DateTime at, String text, {Repeat? repeat}) =>
-      _do('hatırlat $at $text${repeat == null ? '' : ' ${repeat.spec}'}');
+  Future<void> remind(
+    DateTime at,
+    String text, {
+    Repeat? repeat,
+    String? study,
+  }) => _do(
+    'hatırlat $at $text${repeat == null ? '' : ' ${repeat.spec}'}'
+    '${study == null ? '' : ' ders:$study'}',
+  );
+
+  /// Bildirimden başlatılan ders.
+  Reminder? offer;
+  @override
+  Future<Reminder?> offered() async {
+    final taken = offer;
+    offer = null;
+    return taken;
+  }
+
   @override
   Future<List<Reminder>> reminders() async => waiting;
   @override

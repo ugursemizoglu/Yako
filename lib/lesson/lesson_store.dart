@@ -1,6 +1,7 @@
 import '../library/language.dart';
 import '../notes/store.dart';
 import '../tasks/phone.dart';
+import 'chat.dart';
 import 'compare.dart';
 import 'method.dart';
 import 'producer.dart';
@@ -23,6 +24,15 @@ class StudyWord {
   final DateTime due;
 }
 
+/// Bir sohbetin Yako'nun yazdığı özeti.
+class LessonSummary {
+  const LessonSummary(this.at, this.language, this.lines);
+
+  final DateTime at;
+  final Language language;
+  final List<SummaryLine> lines;
+}
+
 /// Derslerin telefonda tutulan kayıtları: kelimeler, kalınan yer, ayarlar.
 class LessonStore {
   LessonStore(Store store)
@@ -30,7 +40,8 @@ class LessonStore {
       _places = JsonFile(store, 'dersler', 'Ders'),
       _settings = JsonFile(store, 'ders-ayar', 'Ders ayarı'),
       _made = JsonFile(store, 'cumleler', 'Cümle'),
-      _plans = JsonFile(store, 'yontemler', 'Yöntem');
+      _plans = JsonFile(store, 'yontemler', 'Yöntem'),
+      _summaries = JsonFile(store, 'ders-ozetleri', 'Ders özeti');
 
   /// Aralıklı tekrar: doğru bildikçe bu kadar gün sonra yeniden sorulur.
   /// Sonuncudan sonra kelime öğrenilmiş sayılır.
@@ -41,6 +52,7 @@ class LessonStore {
   final JsonFile _settings;
   final JsonFile _made;
   final JsonFile _plans;
+  final JsonFile _summaries;
 
   // --- Kelimeler ---
 
@@ -219,6 +231,45 @@ class LessonStore {
           },
     ]);
   }
+
+  // --- Ders özetleri, eskiden yeniye ---
+
+  Future<List<LessonSummary>> summaries() => _summaries.read(
+    (item) => LessonSummary(
+      DateTime.fromMillisecondsSinceEpoch(item['zaman'] as int),
+      Language.of(item['dil'])!,
+      [
+        for (final l in item['cumleler'] as List<dynamic>)
+          ((l as List<dynamic>)[0] as String, l[1] as String),
+      ],
+    ),
+  );
+
+  /// Zaten olanı yeniden eklemez; eklenen sayısını döndürür.
+  Future<int> addSummaries(List<LessonSummary> wanted) async {
+    final all = await summaries();
+    int key(LessonSummary s) => s.at.millisecondsSinceEpoch;
+    final known = all.map(key).toSet();
+    final fresh = wanted.where((s) => known.add(key(s))).toList();
+    if (fresh.isNotEmpty) await _saveSummaries([...all, ...fresh]);
+    return fresh.length;
+  }
+
+  Future<void> removeSummary(LessonSummary summary) async => _saveSummaries([
+    for (final s in await summaries())
+      if (s.at != summary.at) s,
+  ]);
+
+  Future<void> _saveSummaries(List<LessonSummary> all) => _summaries.write([
+    for (final s in all)
+      {
+        'zaman': s.at.millisecondsSinceEpoch,
+        'dil': s.language.id,
+        'cumleler': [
+          for (final (text, meaning) in s.lines) [text, meaning],
+        ],
+      },
+  ]);
 
   // --- Dil başına yöntem ve seviye ---
 

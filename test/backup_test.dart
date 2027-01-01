@@ -98,6 +98,32 @@ void main() {
     expect(phone.done, ['hatırlat 2027-01-01 09:00:00.000 ilaç D']);
   });
 
+  test('ders teklifi ve sohbet özetleri yedeğe girer', () async {
+    phone.waiting = [
+      Reminder(
+        1,
+        DateTime(2027, 1, 1, 20),
+        'İngilizce dersi',
+        repeat: const Repeat.daily(),
+        study: 'ingilizce',
+      ),
+    ];
+    final summary = LessonSummary(now, Language.english, const [
+      ('I like tea.', 'Çayı severim.'),
+    ]);
+    await words.addSummaries([summary]);
+    expect(await backup.save(), endsWith('0 kelime, 1 ders özeti.'));
+    expect(await backup.restore(), contains('yeni bir şey yok'));
+    phone.waiting = [];
+    await words.removeSummary(summary);
+    expect(
+      await backup.restore(),
+      '1 hatırlatma ve 1 ders özeti geri yüklendi.',
+    );
+    expect(phone.done.single, endsWith('İngilizce dersi D ders:ingilizce'));
+    expect((await words.summaries()).single.lines, summary.lines);
+  });
+
   test('listelerde duranlar yedeğe girer', () async {
     await lists.add(const [
       ListItem(ListKind.shopping, 'süt'),

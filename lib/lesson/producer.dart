@@ -40,6 +40,13 @@ class MadeSentence {
   final bool used;
 }
 
+/// Dilin yapay zekaya söylenen adı.
+const languageNames = {
+  Language.english: 'English',
+  Language.russian: 'Russian',
+  Language.german: 'German',
+};
+
 /// Tek istekte yaklaşık 30 cümle üretir. Yapay zekaya dosya değil, yalnızca
 /// seçilen kalıplar ve kelimeler gider.
 class Producer {
@@ -51,12 +58,6 @@ class Producer {
 
   /// Anahtar girilmediyse null.
   final Future<ChatProvider?> Function() openProvider;
-
-  static const _names = {
-    Language.english: 'English',
-    Language.russian: 'Russian',
-    Language.german: 'German',
-  };
 
   Future<List<MadeSentence>> make({
     required Language language,
@@ -71,7 +72,7 @@ class Producer {
         'Yeni cümle için Gemini anahtarı gerekiyor. Ayarlardan girebilirsin.',
       );
     }
-    final name = _names[language]!;
+    final name = languageNames[language]!;
     final ChatReply reply;
     try {
       reply = await provider.reply(

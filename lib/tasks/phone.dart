@@ -10,13 +10,16 @@ class Entry {
 }
 
 class Reminder {
-  const Reminder(this.id, this.at, this.text, {this.repeat});
+  const Reminder(this.id, this.at, this.text, {this.repeat, this.study});
   final int id;
   final DateTime at;
   final String text;
 
   /// Yineleniyorsa; [at] o zaman sıradaki seferdir.
   final Repeat? repeat;
+
+  /// Ders teklifiyse dilin [Language.id] değeri.
+  final String? study;
 }
 
 /// Kullanıcıya olduğu gibi söylenebilecek Türkçe bir hata.
@@ -71,7 +74,16 @@ abstract interface class PhoneActions {
   Future<void> close();
 
   /// [repeat] varsa [at] geçmişte olabilir; telefon ilk uygun zamanı bulur.
-  Future<void> remind(DateTime at, String text, {Repeat? repeat});
+  /// [study] varsa hatırlatma o dilin ders teklifidir.
+  Future<void> remind(
+    DateTime at,
+    String text, {
+    Repeat? repeat,
+    String? study,
+  });
+
+  /// Bildirimden "Başla" denen ders teklifi; bir kez döner, yoksa null.
+  Future<Reminder?> offered();
   Future<List<Reminder>> reminders();
   Future<void> forget(int id);
 
@@ -169,12 +181,21 @@ class AndroidPhone implements PhoneActions {
   @override
   Future<void> close() => _call<void>('close');
   @override
-  Future<void> remind(DateTime at, String text, {Repeat? repeat}) =>
-      _call<void>('remind', {
-        'at': at.millisecondsSinceEpoch,
-        'text': text,
-        'repeat': repeat?.spec,
-      });
+  Future<void> remind(
+    DateTime at,
+    String text, {
+    Repeat? repeat,
+    String? study,
+  }) => _call<void>('remind', {
+    'at': at.millisecondsSinceEpoch,
+    'text': text,
+    'repeat': repeat?.spec,
+    'study': study,
+  });
+
+  @override
+  Future<Reminder?> offered() async =>
+      _reminder(await _call<Object?>('offered'));
 
   @override
   Future<List<Reminder>> reminders() async => [
@@ -190,6 +211,10 @@ class AndroidPhone implements PhoneActions {
         text,
         repeat: switch (item) {
           {'repeat': final String spec} => Repeat.parse(spec),
+          _ => null,
+        },
+        study: switch (item) {
+          {'study': final String id} => id,
           _ => null,
         },
       ),

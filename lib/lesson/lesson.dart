@@ -10,6 +10,7 @@ import '../tasks/phone.dart';
 import '../tasks/task_planner.dart';
 import '../tasks/turkish.dart';
 import '../voice/voice.dart';
+import 'chat.dart';
 import 'compare.dart';
 import 'lesson_store.dart';
 import 'method.dart';
@@ -105,9 +106,19 @@ List<LessonLine> arrange(
 
 enum LessonMode { listen, shadow }
 
-enum LessonPhase { ready, speaking, listening, paused, done }
+enum LessonPhase { ready, speaking, listening, thinking, paused, done }
 
-enum LessonCommand { repeat, slower, skip, mute, finish, emergency }
+enum LessonCommand {
+  repeat,
+  slower,
+  skip,
+  mute,
+
+  /// Sohbette son sözü Türkçe açıkla.
+  turkish,
+  finish,
+  emergency,
+}
 
 /// Ders sırasında Türkçe söylenen komut; anlaşılmazsa null.
 LessonCommand? parseLessonCommand(String text) {
@@ -130,7 +141,8 @@ LessonCommand? parseLessonCommand(String text) {
   return null;
 }
 
-/// Dinleme ve gölgeleme dersi. Yapay zekaya hiçbir şey göndermez.
+/// Dinleme ve gölgeleme dersi, sonunda istenirse [chat]. Sohbet dışında yapay
+/// zekaya hiçbir şey göndermez.
 class Lesson extends ChangeNotifier {
   Lesson({
     required this.voice,
@@ -142,6 +154,8 @@ class Lesson extends ChangeNotifier {
     required this.lines,
     required this.teaser,
     this.file,
+    this.chat,
+    this.limits = const {},
     this.gap = const Duration(milliseconds: 600),
   });
 
@@ -149,6 +163,11 @@ class Lesson extends ChangeNotifier {
   static const unclear = 0.3;
   static const maxTries = 3;
   static const slow = 0.7;
+  static const chatTime = Duration(minutes: 3);
+
+  /// Yabancı dilde cevap düşünmek zaman alır: sohbette soru üçüncü sessizlikte
+  /// yavaşça yinelenir, bu kadarında ara verilir.
+  static const chatSilences = 6;
 
   final Voice voice;
   final TaskPlanner planner;
@@ -162,6 +181,12 @@ class Lesson extends ChangeNotifier {
   /// Kalınan yerin yazılacağı dosya; yalnızca tekrarda null.
   final String? file;
   final Duration gap;
+
+  /// Cümlelerden sonraki sohbet.
+  final LessonChat? chat;
+
+  /// Adımın süresi dolunca kalan cümleleri atlanır.
+  final Map<Step, Duration> limits;
 
   LessonPhase phase = LessonPhase.ready;
   LessonMode mode = LessonMode.shadow;
@@ -189,6 +214,21 @@ class Lesson extends ChangeNotifier {
   bool _noMedia = false;
   Step? _announced;
 
+  /// Adımlarda geçen süre; ara verilen süre sayılmaz.
+  final _spent = <Step, Duration>{};
+
+  /// Sohbetteki son söz; ara verilince buradan sürer.
+  ChatTurn? turn;
+  Duration _chatted = Duration.zero;
+  bool _chatIntro = false;
+  bool _chatOver = false;
+
+  /// Sohbetin özeti.
+  List<SummaryLine> summary = const [];
+
+  /// Cümleler bitti, sohbet sürüyor mu?
+  bool get chatting => line == null && chat != null && !_chatOver;
+
   /// Son dinlemenin sonu yetişmedi mi?
   bool _cut = false;
 
@@ -209,7 +249,7 @@ class Lesson extends ChangeNotifier {
   bool _on(int session) => session == _session && !_disposed;
 
   Future<void> start(LessonMode mode) async {
-    if (_active || line == null) return;
+    if (_active || (line == null && chat == null)) return;
     _active = true;
     final session = ++_session;
     this.mode = mode;
@@ -220,6 +260,11 @@ class Lesson extends ChangeNotifier {
       if (practised == 0) _announced = null;
       while (_on(session) && line != null) {
         final now = line!;
+        if (limits[now.step] case final limit?
+            when (_spent[now.step] ?? Duration.zero) >= limit) {
+          index++;
+          continue;
+        }
         if (mode == LessonMode.listen && now.extra) {
           index++;
           continue;
@@ -235,11 +280,15 @@ class Lesson extends ChangeNotifier {
           // Girişi kesmek cümleyi geçmek değildir.
           if (_request == LessonCommand.skip) _request = null;
         }
+        final since = planner.now();
         final go = mode == LessonMode.listen || now.step == Step.listen
             ? await _listenLine(now, session)
             : now.step == Step.retell
             ? await _retellLine(now, session)
             : await _shadowLine(now, session);
+        _spent[now.step] =
+            (_spent[now.step] ?? Duration.zero) +
+            planner.now().difference(since);
         if (!_on(session) || !go) return;
         if ((file, now.next) case (final file?, final next?)) {
           await store.leave(language, file, next);
@@ -251,7 +300,21 @@ class Lesson extends ChangeNotifier {
         result = null;
         heard = '';
       }
+      if (_on(session) && chatting && mode == LessonMode.shadow) {
+        if (!await _talk(session)) return;
+        _chatOver = true;
+      }
       if (_on(session)) await _close(session);
+    } on ChatException catch (e) {
+      if (!_on(session)) return;
+      notice = e.message;
+      // Ekrana bakılmıyor olabilir.
+      _request = null;
+      try {
+        await _say(e.message, session);
+      } on VoiceException {
+        // Yazısı ekranda duruyor.
+      }
     } on VoiceException catch (e) {
       if (_on(session)) notice = e.message;
     } on TaskException catch (e) {
@@ -267,13 +330,146 @@ class Lesson extends ChangeNotifier {
   }
 
   Future<void> _close(int session) async {
-    final text = practised == 0
-        ? 'Dersi bitirdim.'
-        : 'Ders bitti. $practised cümle çalıştık.'
-              '${hard.isEmpty ? '' : ' ${hard.length} kelimeyi sonra yine sorarım.'}';
     _request = null;
-    await _say(text, session);
+    _chatOver = true;
+    final failed = await _summarize(session);
+    if (!_on(session)) return;
+    _request = null;
+    await _say(
+      [
+        practised == 0
+            ? 'Dersi bitirdim.'
+            : 'Ders bitti. $practised cümle çalıştık.',
+        if (hard.isNotEmpty) '${hard.length} kelimeyi sonra yine sorarım.',
+        if (summary.isNotEmpty) 'Anlattıklarını senin için yazdım.',
+        if (failed) 'Sohbetin özetini yazamadım.',
+      ].join(' '),
+      session,
+    );
+    for (final (text, _) in summary) {
+      await _speak(text, language.tag, 1, session);
+    }
     if (_on(session)) _set(LessonPhase.done);
+  }
+
+  /// Sohbetin özetini yazdırır ve saklar. Yazılamadıysa true döner.
+  Future<bool> _summarize(int session) async {
+    final chat = this.chat;
+    if (chat == null || !chat.spoke || summary.isNotEmpty) return false;
+    _set(LessonPhase.thinking);
+    try {
+      final lines = await chat.summary();
+      if (lines.isEmpty) return true;
+      await store.addSummaries([LessonSummary(planner.now(), language, lines)]);
+      summary = lines;
+      return false;
+    } on ChatException {
+      return true;
+    } on TaskException {
+      return true;
+    }
+  }
+
+  // --- Sohbet. false: ders burada durur ---
+
+  Future<bool> _talk(int session) async {
+    final chat = this.chat!;
+    if (!_chatIntro) {
+      _chatIntro = true;
+      await _say(
+        'Şimdi biraz ${language.title} sohbet edelim. Takılırsan "Türkçe '
+        'söyle" düğmesine bas.',
+        session,
+      );
+      // Girişi kesmek sohbeti bitirmek değildir.
+      if (_request == LessonCommand.skip) _request = null;
+    }
+    // Yeniden başlatıldıysa sohbet yeni bir soruyla sürsün.
+    if (turn?.kind == TurnKind.help) turn = null;
+    var rate = 1.0;
+    var silences = 0;
+    var since = planner.now();
+    void count() {
+      final now = planner.now();
+      _chatted += now.difference(since);
+      since = now;
+    }
+
+    while (_on(session)) {
+      if (_request == null && turn == null) {
+        turn = await _think(chat.open(), session);
+        if (!_on(session)) return false;
+      }
+      final now = turn;
+      if (now != null && silences % 3 == 0) {
+        // Yardım sözü bir düğme yüzünden söylenmeden geçmesin.
+        if (now.kind == TurnKind.help) _request = null;
+        if (now.isTurkish) {
+          await _say(now.text, session);
+        } else {
+          await _speak(now.text, language.tag, rate, session);
+        }
+        if (!_on(session)) return false;
+        if (now.kind == TurnKind.help) return false;
+        if (now.kind == TurnKind.end) return true;
+      }
+      rate = 1.0;
+      final text = _request == null ? await _hear(language.tag, session) : null;
+      if (!_on(session)) return false;
+      var command = _take();
+      if (command == null && text == null) {
+        count();
+        if (++silences < chatSilences) {
+          if (silences == 3) rate = slow;
+          continue;
+        }
+        notice = 'Seni duyamadım, ara verdim.';
+        return false;
+      }
+      silences = 0;
+      if (command == null) {
+        heard = text!;
+        if (_calls112(text)) {
+          command = LessonCommand.emergency;
+        } else if (asksEnd(text, language)) {
+          command = LessonCommand.finish;
+        } else if (asksTurkish(text, language)) {
+          command = LessonCommand.turkish;
+        } else {
+          count();
+          final next = await _think(
+            chat.answer(text, last: _chatted >= chatTime),
+            session,
+          );
+          if (!_on(session)) return false;
+          turn = _chatted >= chatTime && next.kind == TurnKind.talk
+              ? ChatTurn(TurnKind.end, next.text)
+              : next;
+          continue;
+        }
+      }
+      switch (command) {
+        case LessonCommand.finish || LessonCommand.skip:
+          return true;
+        case LessonCommand.emergency:
+          await _emergency();
+          return false;
+        case LessonCommand.turkish when now != null:
+          turn = await _think(chat.inTurkish(), session);
+          if (!_on(session)) return false;
+        case LessonCommand.slower:
+          rate = slow;
+        default:
+          break;
+      }
+    }
+    return false;
+  }
+
+  /// Düşünürken gelen düğme beklemede kalır; cevap yine de kaybolmaz.
+  Future<ChatTurn> _think(Future<ChatTurn> reply, int session) {
+    if (_on(session)) _set(LessonPhase.thinking);
+    return reply;
   }
 
   /// Ara verir; [start] kaldığı cümleden sürer.
@@ -303,6 +499,12 @@ class Lesson extends ChangeNotifier {
       return _emergency();
     }
     if (command == LessonCommand.finish && !_active) {
+      if (chat?.spoke ?? false) {
+        // Anlattıkları özetlenmeden gitmesin.
+        index = lines.length;
+        _chatOver = true;
+        return start(LessonMode.shadow);
+      }
       _set(LessonPhase.done);
       return;
     }
@@ -408,7 +610,7 @@ class Lesson extends ChangeNotifier {
           await _say('Tamam, sustum.', session);
         case LessonCommand.slower:
           rate = slow;
-        case LessonCommand.repeat:
+        case LessonCommand.repeat || LessonCommand.turkish:
           break;
       }
     }
@@ -488,7 +690,7 @@ class Lesson extends ChangeNotifier {
           await _say('Tamam, sustum.', session);
         case LessonCommand.slower:
           rate = slow;
-        case LessonCommand.repeat:
+        case LessonCommand.repeat || LessonCommand.turkish:
           break;
       }
     }
@@ -689,9 +891,20 @@ class Lessons {
     required this.store,
     required this.library,
     this.producer,
+    this.openChat,
+    this.gap = const Duration(milliseconds: 600),
   });
 
   static const sentences = 10;
+
+  /// Günün dersi 10 dakikadır: 3 dinleme, 4 gölgeleme, 3 sohbet.
+  static const daily = {
+    Step.listen: Duration(minutes: 3),
+    Step.shadow: Duration(minutes: 4),
+  };
+
+  /// Üç dakikalık dinlemeye yetecek kadar.
+  static const dailySentences = 24;
 
   /// Yöntem birkaç adımlıysa ders uzamasın.
   static const fewer = 6;
@@ -702,6 +915,10 @@ class Lessons {
   final LessonStore store;
   final Library library;
   final Producer? producer;
+  final Duration gap;
+
+  /// Sohbetin yapay zekası; anahtar girilmediyse null döner.
+  final Future<ChatProvider?> Function()? openChat;
 
   Lesson? _current;
 
@@ -726,6 +943,67 @@ class Lessons {
     return _start(language, item?.name ?? 'Kelime tekrarı', lines, item?.text);
   }
 
+  /// Günün dersi: dinleme, gölgeleme, sohbet. [item] yoksa yalnızca sohbet.
+  /// Anahtar yoksa sohbetsiz olur.
+  Future<Lesson> openDaily(Language language, LibraryItem? item) async {
+    final file = item?.text;
+    final provider = await openChat?.call();
+    if (provider == null && file == null) {
+      throw const TaskException(
+        'Sohbet için Gemini anahtarı gerekiyor. Ayarlardan girebilirsin.',
+      );
+    }
+    final sentences = file == null
+        ? const <LessonLine>[]
+        : await _fresh(language, file, item!.media, dailySentences);
+    final reviews = file == null
+        ? const <LessonLine>[]
+        : await _reviews(language);
+    final lines = [
+      for (final l in arrange(sentences, const [Step.listen], const {}))
+        LessonLine(
+          l.text,
+          from: l.from,
+          to: l.to,
+          media: l.media,
+          step: Step.listen,
+          extra: true,
+        ),
+      ...reviews,
+      ...sentences,
+    ];
+    return _start(
+      language,
+      file == null ? '${language.title} sohbet' : 'Günün dersi',
+      lines,
+      file,
+      limits: daily,
+      chat: provider == null
+          ? null
+          : LessonChat(
+              provider: provider,
+              language: language,
+              level: await store.level(language),
+              phrases: await _today(language, sentences),
+            ),
+    );
+  }
+
+  /// Sohbette kullandırılacak kalıplar: önce bugünün cümlelerindekiler, sonra
+  /// diğer dosyalardan.
+  Future<List<String>> _today(
+    Language language,
+    List<LessonLine> sentences,
+  ) async {
+    final found = [for (final p in await library.phrases(language)) p.chunks];
+    final said = [for (final s in sentences) ' ${sentenceKey(s.text)} '];
+    return {
+      for (final c in found.expand((c) => c))
+        if (said.any((s) => s.contains(' ${sentenceKey(c)} '))) c,
+      ...pickMixed(found, LessonChat.mostPhrases, random: Random()),
+    }.take(LessonChat.mostPhrases).toList();
+  }
+
   static int _most(List<Step> steps) =>
       steps.length > 1 ||
           steps.contains(Step.chunk) ||
@@ -742,9 +1020,14 @@ class Lessons {
     Language language,
     String title,
     List<LessonLine> lines,
-    String? file,
-  ) async {
+    String? file, {
+    LessonChat? chat,
+    Map<Step, Duration> limits = const {},
+  }) async {
     return _current = Lesson(
+      chat: chat,
+      limits: limits,
+      gap: gap,
       voice: voice,
       planner: planner,
       store: store,

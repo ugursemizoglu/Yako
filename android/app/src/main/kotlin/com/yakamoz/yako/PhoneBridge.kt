@@ -128,7 +128,13 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
             "shareNote" -> shareNote(call.arguments as String)
             "remind" -> Reminders.add(
                 activity, call.long("at"), call.argument("text")!!, call.argument("repeat"),
+                call.argument("study"),
             )
+            "offered" -> {
+                val id = Reminders.offered ?: return null
+                Reminders.offered = null
+                return Reminders.find(activity, id)?.toMap()
+            }
             "reminders" -> return Reminders.all(activity).map { it.toMap() }
             "done" -> Reminders.done(activity, call.arguments as Int)
             "snooze" -> Reminders.snooze(activity, call.arguments as Int)
@@ -291,7 +297,7 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
     }
 
     private fun Reminders.Reminder.toMap() = mapOf(
-        "id" to id, "at" to at, "text" to text, "repeat" to repeat,
+        "id" to id, "at" to at, "text" to text, "repeat" to repeat, "study" to study,
     )
 
     fun dispose() {

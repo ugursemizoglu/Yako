@@ -80,7 +80,12 @@ class ReminderService : Service() {
                 focusListener, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
             )
             val question = if (WakeService.waiting) " Tamam mı, erteleyeyim mi?" else ""
-            say("Hatırlatma: ${reminder.text}.$question") { spoken ->
+            val words = if (reminder.study == null) {
+                "Hatırlatma: ${reminder.text}.$question"
+            } else {
+                reminder.question + question
+            }
+            say(words) { spoken ->
                 if (!spoken) Reminders.vibrate(this)
                 if (spoken && WakeService.waiting) ask(reminder.id) else next()
             }
@@ -100,8 +105,19 @@ class ReminderService : Service() {
     private fun answer(id: Int, done: Boolean) {
         hush()
         current = null // Aşağıdaki işlem, bu hizmeti yeniden susturmasın.
+        if (done && Reminders.find(this, id)?.study != null) return begin(id)
         if (done) Reminders.done(this, id) else Reminders.snooze(this, id)
         say(if (done) "Tamam, kapattım." else "Tamam, 10 dakika sonra yine söylerim.") { next() }
+    }
+
+    /** Ders teklifine "tamam" dendi. Uygulama açılamıyorsa bildirimi durur. */
+    private fun begin(id: Int) {
+        if (WakeService.canOpenItself(this)) {
+            startActivity(Reminders.studyIntent(this, id))
+            next()
+        } else {
+            say("Başlamak için bildirime dokun.") { next() }
+        }
     }
 
     /** Konuşmayı, cevap beklemeyi ve bunların zamanlayıcılarını bitirir. */

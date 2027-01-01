@@ -47,6 +47,9 @@ class TalkController extends ChangeNotifier {
   /// "İngilizce çalışalım" denince.
   void Function(Language language)? onStudy;
 
+  /// Kütüphane veya ders açık; gelen ders teklifi gereksiz.
+  bool studying = false;
+
   /// Bu kadar sessizlikten sonra sürekli dinleme bırakılır.
   final Duration silenceLimit;
 
@@ -167,6 +170,10 @@ class TalkController extends ChangeNotifier {
 
   /// Sohbet sürüyorsa hatırlatmayı sıraya alır, dinliyorsa hemen söyletir.
   bool _onReminder(Reminder reminder) {
+    if (studying && reminder.study != null) {
+      unawaited(_finishQuietly(reminder));
+      return true;
+    }
     if (!_active || resting) return false;
     if (_due.every((r) => r.id != reminder.id)) _due.add(reminder);
     // Kullanıcının sözü yarıda kesilmesin.
@@ -176,7 +183,66 @@ class TalkController extends ChangeNotifier {
     return true;
   }
 
+  Future<void> _finishQuietly(Reminder reminder) async {
+    try {
+      await planner.phone.finish(reminder.id);
+    } on TaskException {
+      // Bildirimi durur; kullanıcı oradan kapatabilir.
+    }
+  }
+
+  /// Her gün seçilen saatte gelen ders teklifi.
+  Future<void> _offer(Reminder reminder, Language language, int session) async {
+    const again = 'Başlayalım mı, erteleyeyim mi?';
+    heard = '';
+    feeling = Feeling.calm;
+    var declined = false;
+    final answer = await _ask(
+      const TaskPlan(
+        choice: TaskChoice(
+          question: again,
+          no: '10 dk ertele',
+          yes: 'Başla',
+          parse: parseOffer,
+          then: _nothing,
+        ),
+        result: '',
+      ),
+      '${language.title} vakti geldi. Başlayalım mı?',
+      again,
+      (text) {
+        final parsed = parseOffer(text);
+        declined = parsed == Answer.cancel;
+        return parsed;
+      },
+      session,
+    );
+    if (session != _session) return;
+    final phone = planner.phone;
+    try {
+      if (answer == true) {
+        await phone.finish(reminder.id);
+        if (session == _session) onStudy?.call(language);
+      } else if (answer == false) {
+        await phone.snooze(reminder.id);
+        await _say('Tamam, 10 dakika sonra yine sorarım.', session);
+      } else if (declined) {
+        await phone.finish(reminder.id);
+        await _say('Tamam, bugünlük geçelim.', session);
+      } else if (_interrupt case final text?
+          when localCommand(text)?.name == 'dil_calis') {
+        await phone.finish(reminder.id);
+      }
+      // Cevap yoksa bildirimi durur; yeniden sorulmaz.
+    } on TaskException catch (e) {
+      await _say(e.message, session);
+    }
+  }
+
   Future<void> _remind(Reminder reminder, int session) async {
+    if (Language.of(reminder.study) case final language?) {
+      return _offer(reminder, language, session);
+    }
     const again = 'Tamam mı, erteleyeyim mi?';
     heard = '';
     feeling = Feeling.calm;
@@ -733,7 +799,6 @@ String _soberly(String text) => text
     .trim();
 
 /// Seslendirmede tuhaf okunan biçim işaretlerini ve emojileri temizler.
-@visibleForTesting
 String forSpeech(String text) => text
     .replaceAll(RegExp(r'[*_`#]+'), '')
     .replaceAll(

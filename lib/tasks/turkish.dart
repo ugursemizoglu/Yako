@@ -216,6 +216,21 @@ Answer? parseReminder(String text) {
   return words.any(done.contains) ? Answer.yes : null;
 }
 
+/// Ders teklifine cevap: "başla" [Answer.yes], "ertele" [Answer.no], "bugün
+/// olmaz" [Answer.cancel].
+Answer? parseOffer(String text) {
+  final words = fold(text).split(' ');
+  bool any(List<String> starts) =>
+      words.any((w) => starts.any((s) => w.startsWith(s)));
+  if (any(['ertele', 'sonra'])) return Answer.no;
+  if (any(['hayir', 'olmaz', 'istemi', 'bosver', 'vazgec', 'yok', 'baslama'])) {
+    return Answer.cancel;
+  }
+  return any(['basla', 'tamam', 'evet', 'olur', 'hadi', 'haydi', 'calisalim'])
+      ? Answer.yes
+      : null;
+}
+
 /// Uzun anlatının bir parçası: sonundaki "bu kadar" ayrılır. Anlatı bittiyse
 /// [Answer.yes], vazgeçildiyse [Answer.cancel], sürüyorsa null gelir.
 (String, Answer?) splitEnding(String text) {

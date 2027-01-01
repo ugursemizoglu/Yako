@@ -10,6 +10,7 @@ import '../library/language.dart';
 import '../library/library_screen.dart';
 import '../settings/key_store.dart';
 import '../settings/settings_screen.dart';
+import '../tasks/phone.dart';
 import '../wake/wake.dart';
 import 'talk_controller.dart';
 
@@ -52,7 +53,7 @@ class _TalkScreenState extends State<TalkScreen> {
     controller.addListener(_passMicrophone);
     widget.wake.onWoken = _onWoken;
     controller.onStudy = _openLibrary;
-    WidgetsBinding.instance.addPostFrameCallback((_) => controller.start());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _begin());
   }
 
   @override
@@ -73,12 +74,28 @@ class _TalkScreenState extends State<TalkScreen> {
     if (mounted && resting == _resting) setState(() => _wakeReady = ready);
   }
 
+  /// Sohbete başlar; bildirimden "Başla" dendiyse derse geçer.
+  Future<void> _begin() async {
+    Reminder? offer;
+    try {
+      offer = await controller.planner.phone.offered();
+    } on TaskException {
+      // Teklif okunamadıysa sohbet yine başlasın.
+    }
+    if (!mounted) return;
+    if (Language.of(offer?.study) case final language?) {
+      if (await _openLibrary(language, offer)) return;
+      if (!mounted) return;
+    }
+    if (_visible) await controller.start();
+  }
+
   /// Çağrılınca Kütüphane kapanır, sohbet başlar.
   void _onWoken() {
     if (_inLibrary) {
       Navigator.of(context).popUntil((route) => route.isFirst);
     } else if (_visible) {
-      controller.start();
+      _begin();
     }
   }
 
@@ -95,7 +112,7 @@ class _TalkScreenState extends State<TalkScreen> {
       widget.backup.picking = false;
       return;
     }
-    controller.start();
+    _begin();
   }
 
   /// Hafıza ve dosyalar "Hey Yako" ile kilidin üstünde açılan ekrandan
@@ -105,20 +122,30 @@ class _TalkScreenState extends State<TalkScreen> {
     return !await phone.locked() || await phone.unlock();
   }
 
-  Future<void> _openLibrary([Language? study]) async {
-    if (_inLibrary || !await _unlocked() || !mounted) return;
-    _inLibrary = true;
+  /// Açıldıysa (kapanınca) true. [offer] üstlenilen ders teklifi.
+  Future<bool> _openLibrary([Language? study, Reminder? offer]) async {
+    if (_inLibrary || !await _unlocked() || !mounted) return false;
+    if (_inLibrary) return true; // Kilit açılırken başka yoldan açıldı.
+    _inLibrary = controller.studying = true;
+    if (offer != null) {
+      try {
+        await controller.planner.phone.finish(offer.id);
+      } on TaskException {
+        // Bildirimi durur, ders yine açılır.
+      }
+    }
     await controller.stop();
-    if (!mounted) return;
+    if (!mounted) return true;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => LibraryScreen(lessons: widget.lessons, study: study),
       ),
     );
-    _inLibrary = false;
+    _inLibrary = controller.studying = false;
     // Ders ekranı kapanırken mikrofonu sohbetin elinden almasın.
     await widget.lessons.stop();
-    if (mounted && _visible) await controller.start();
+    if (mounted && _visible) await _begin();
+    return true;
   }
 
   /// Ayarlardayken dinlemez; dönünce (belki yeni anahtarla) devam eder.

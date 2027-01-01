@@ -17,11 +17,19 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         showOverLock(called(intent))
+        // Ekran yeniden kurulurken eski "Başla" yinelenmesin.
+        if (savedInstanceState == null) takeOffer(intent)
         super.onCreate(savedInstanceState)
+    }
+
+    private fun takeOffer(intent: Intent) {
+        val id = intent.getIntExtra(Reminders.EXTRA_STUDY, -1)
+        if (id >= 0) Reminders.offered = id
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        takeOffer(intent)
         showOverLock(called(intent))
         // Ekrandayken uyuyorsa uyanır, Kütüphane açıksa sohbete döner.
         if (called(intent)) WakeService.onWoken?.invoke()

@@ -2,9 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../lesson/lesson.dart';
 import '../lesson/lesson_screen.dart';
+import '../lesson/lesson_store.dart';
 import '../lesson/method.dart' as method;
 import '../lesson/producer.dart';
 import '../tasks/phone.dart';
+import '../tasks/repeat.dart';
+import '../tasks/turkish.dart';
 import 'files.dart';
 import 'language.dart';
 import 'library.dart';
@@ -39,6 +42,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   /// Onaylanmış ders akışı; hiç seçilmediyse null.
   List<method.Step>? _steps;
+
+  /// Bu dilin günlük ders teklifi; kapalıysa null.
+  Reminder? _offer;
+  List<LessonSummary> _summaries = const [];
   bool _busy = true;
   String? _problem;
 
@@ -46,46 +53,82 @@ class _LibraryScreenState extends State<LibraryScreen> {
   void initState() {
     super.initState();
     _run(() async {}).then((_) {
-      if (widget.study != null && mounted) _studyLast();
+      if (widget.study != null && mounted) _studyToday(autoStart: true);
     });
   }
 
-  /// En son çalışılan, yoksa ilk uygun materyal.
-  Future<void> _studyLast() async {
+  /// Günün dersi: en son çalışılan, yoksa ilk uygun materyalle.
+  Future<void> _studyToday({bool autoStart = false}) async {
     if (_ready != true) return;
     final ready = [
       for (final i in _shelves[Shelf.material] ?? const <LibraryItem>[])
         if (i.text != null) i,
     ];
-    if (ready.isEmpty) {
-      setState(() => _problem = 'Önce materyal ekle, bir altyazı yeter.');
-      return;
-    }
     final last = await widget.lessons.store.lastFile(_language);
     final same = ready.where((i) => i.text == last);
-    await _study(
-      same.where((i) => i.media != null).firstOrNull ??
-          same.firstOrNull ??
-          ready.first,
-      autoStart: true,
+    final item =
+        same.where((i) => i.media != null).firstOrNull ??
+        same.firstOrNull ??
+        ready.firstOrNull;
+    await _run(
+      () async =>
+          _show(await widget.lessons.openDaily(_language, item), autoStart),
     );
   }
 
-  Future<void> _study(LibraryItem? item, {bool autoStart = false}) =>
-      _run(() async {
-        // Yöntem dosyası ilk derste bir kez sorulur.
-        final file = _shelves[Shelf.method]
-            ?.where((i) => i.state == FileState.ready)
-            .firstOrNull;
-        if (!autoStart && item != null && _steps == null && file != null) {
-          if (!await _askMethod(file)) {
-            await widget.lessons.store.setSteps(_language, const [
-              method.Step.shadow,
-            ]);
-          }
-        }
-        await _show(await widget.lessons.open(_language, item), autoStart);
-      });
+  Future<void> _chat() => _run(
+    () async => _show(await widget.lessons.openDaily(_language, null), true),
+  );
+
+  Future<void> _study(LibraryItem? item) => _run(() async {
+    // Yöntem dosyası ilk derste bir kez sorulur.
+    final file = _shelves[Shelf.method]
+        ?.where((i) => i.state == FileState.ready)
+        .firstOrNull;
+    if (item != null && _steps == null && file != null) {
+      if (!await _askMethod(file)) {
+        await widget.lessons.store.setSteps(_language, const [
+          method.Step.shadow,
+        ]);
+      }
+    }
+    await _show(await widget.lessons.open(_language, item), false);
+  });
+
+  /// Günlük teklifin saati; teklif bir hatırlatma olarak telefonda durur.
+  Future<void> _setOffer() async {
+    final old = _offer;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: old == null
+          ? const TimeOfDay(hour: 20, minute: 0)
+          : TimeOfDay.fromDateTime(old.at),
+      helpText: 'Ders saati',
+      cancelText: 'Vazgeç',
+      confirmText: 'Tamam',
+    );
+    if (time == null) return;
+    await _run(() async {
+      final phone = widget.lessons.planner.phone;
+      if (!await phone.allow(Permit.notify)) {
+        throw const TaskException(
+          'Dersi teklif edebilmem için bildirim izni gerekiyor. Telefonun '
+          'ayarlarından Yako uygulamasına izin verebilirsin.',
+        );
+      }
+      final now = widget.lessons.planner.now();
+      await phone.remind(
+        DateTime(now.year, now.month, now.day, time.hour, time.minute),
+        '${_language.title} dersi',
+        repeat: const Repeat.daily(),
+        study: _language.id,
+      );
+      if (old != null) await phone.forget(old.id);
+    });
+  }
+
+  Future<void> _stopOffer(Reminder offer) =>
+      _run(() => widget.lessons.planner.phone.forget(offer.id));
 
   Future<void> _studyMade() =>
       _run(() async => _show(await widget.lessons.openMade(_language), false));
@@ -182,8 +225,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final phrases = await library.phrases(language);
     final level = await store.level(language);
     final steps = await store.steps(language);
+    final summaries = await store.summaries();
+    final offers = await widget.lessons.planner.phone.reminders();
     if (!mounted || language != _language) return;
     setState(() {
+      _offer = offers.where((r) => r.study == language.id).firstOrNull;
+      _summaries = [
+        for (final s in summaries.reversed)
+          if (s.language == language) s,
+      ];
       _shelves = shelves;
       _due = due.length;
       _made = made;
@@ -201,6 +251,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _made = 0;
       _phrases = const [];
       _steps = null;
+      _offer = null;
+      _summaries = const [];
     });
     _run(() async {});
   }
@@ -345,6 +397,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               selected: {_language},
               onSelectionChanged: _busy ? null : (s) => _choose(s.single),
             ),
+            ..._today(theme),
             if (_due > 0) ...[
               const SizedBox(height: 16),
               FilledButton.icon(
@@ -380,6 +433,75 @@ class _LibraryScreenState extends State<LibraryScreen> {
       onPressed: _busy ? null : () => _run(library.files.pick),
       child: const Text('Klasörü seç'),
     ),
+  ];
+
+  /// Günün dersi, günlük teklif ve özetler.
+  List<Widget> _today(ThemeData theme) => [
+    const SizedBox(height: 24),
+    Text('Günün dersi', style: theme.textTheme.titleLarge),
+    const SizedBox(height: 8),
+    const Text(
+      '10 dakika: 3 dinleme, 4 tekrar, 3 sohbet. Sohbette söylediklerin ve '
+      'günün kalıpları Gemini\'ye gider, dosyaların gitmez.',
+    ),
+    const SizedBox(height: 12),
+    Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        FilledButton.icon(
+          onPressed: _busy ? null : _studyToday,
+          icon: const Icon(Icons.play_arrow),
+          label: const Text('Dersi başlat'),
+        ),
+        FilledButton.tonalIcon(
+          onPressed: _busy ? null : _chat,
+          icon: const Icon(Icons.forum_outlined),
+          label: const Text('Yalnızca sohbet'),
+        ),
+      ],
+    ),
+    ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.schedule),
+      title: Text(
+        _offer == null
+            ? 'Her gün ders teklif edeyim mi?'
+            : 'Her gün ${clock(_offer!.at)} gibi teklif ediyorum',
+      ),
+      subtitle: Text(_offer == null ? 'Saat seçmek için dokun' : 'Değiştir'),
+      onTap: _busy ? null : _setOffer,
+      trailing: _offer == null
+          ? null
+          : IconButton(
+              tooltip: 'Teklif etme',
+              icon: const Icon(Icons.close),
+              onPressed: _busy ? null : () => _stopOffer(_offer!),
+            ),
+    ),
+    if (_summaries.isNotEmpty)
+      ExpansionTile(
+        key: ValueKey(('özet', _language)),
+        tilePadding: EdgeInsets.zero,
+        title: const Text('Sohbet özetlerin'),
+        children: [
+          for (final s in _summaries.take(30))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(s.lines.map((l) => l.$1).join(' ')),
+              subtitle: Text(
+                '${describeDate(s.at)}\n${s.lines.map((l) => l.$2).join(' ')}',
+              ),
+              trailing: IconButton(
+                tooltip: 'Özeti sil',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: _busy
+                    ? null
+                    : () => _run(() => widget.lessons.store.removeSummary(s)),
+              ),
+            ),
+        ],
+      ),
   ];
 
   /// Dosyalardaki kalıplarla yeni cümleler.

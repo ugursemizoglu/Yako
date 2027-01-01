@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'ai/chat_provider.dart';
 import 'ai/gemini_provider.dart';
 import 'backup/backup.dart';
 import 'backup/files.dart';
@@ -47,6 +48,7 @@ class _YakoAppState extends State<YakoApp> {
     planner: _planner,
     store: _words,
     library: Library(AndroidLibraryFiles(), AndroidStore()),
+    openChat: _openGemini,
     producer: Producer(() async {
       final key = await _keyStore.read();
       // Otuz cümlelik cevap sohbetten uzun sürer.
@@ -59,6 +61,11 @@ class _YakoAppState extends State<YakoApp> {
             );
     }),
   );
+  Future<ChatProvider?> _openGemini() async {
+    final key = await _keyStore.read();
+    return key == null ? null : GeminiProvider(apiKey: key);
+  }
+
   late final _backup = Backup(
     phone: _phone,
     notes: _notes,
@@ -70,10 +77,7 @@ class _YakoAppState extends State<YakoApp> {
   late final _controller = TalkController(
     voice: AndroidVoice(),
     planner: TaskPlanner(_phone, notes: _notes, lists: _lists, memory: _memory),
-    openProvider: () async {
-      final key = await _keyStore.read();
-      return key == null ? null : GeminiProvider(apiKey: key);
-    },
+    openProvider: _openGemini,
   );
 
   @override

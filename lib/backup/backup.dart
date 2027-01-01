@@ -48,6 +48,7 @@ class Backup {
     final open = await lists.open();
     final facts = await memory.all();
     final studied = await words.words();
+    final summaries = await words.summaries();
     final t = now();
     String two(int n) => n.toString().padLeft(2, '0');
     final saved = await _pick(
@@ -63,6 +64,7 @@ class Backup {
                 'zaman': r.at.toUtc().toIso8601String(),
                 'metin': r.text,
                 'yineleme': ?r.repeat?.spec,
+                'ders': ?r.study,
               },
           ],
           'notlar': _texts(allNotes),
@@ -77,6 +79,16 @@ class Backup {
                 'zaman': w.due.toUtc().toIso8601String(),
               },
           ],
+          'ders_ozetleri': [
+            for (final s in summaries)
+              {
+                'zaman': s.at.toUtc().toIso8601String(),
+                'dil': s.language.id,
+                'cumleler': [
+                  for (final (text, meaning) in s.lines) [text, meaning],
+                ],
+              },
+          ],
           'listeler': [
             for (final i in open) {'liste': i.kind.id, 'metin': i.text},
           ],
@@ -86,7 +98,8 @@ class Backup {
     return saved
         ? 'Yedek kaydedildi: ${reminders.length} hatırlatma, '
               '${allNotes.length} not, ${open.length} liste maddesi, '
-              '${facts.length} hafıza bilgisi, ${studied.length} kelime.'
+              '${facts.length} hafıza bilgisi, ${studied.length} kelime'
+              '${summaries.isEmpty ? '' : ', ${summaries.length} ders özeti'}.'
         : null;
   });
 
@@ -112,6 +125,9 @@ class Backup {
     final wantedNotes = _items(json['notlar'] ?? const <Object?>[]);
     final wantedFacts = _items(json['hafiza'] ?? const <Object?>[]);
     final wantedWords = _words(json['kelimeler'] ?? const <Object?>[]);
+    final wantedSummaries = _summaries(
+      json['ders_ozetleri'] ?? const <Object?>[],
+    );
     final wantedItems = _listItems(json['listeler'] ?? const <Object?>[]);
 
     final known = {for (final r in await phone.reminders()) _key(r)};
@@ -133,8 +149,9 @@ class Backup {
     if (freshFacts.isNotEmpty) await memory.addAll(freshFacts);
     final freshItems = await lists.add(wantedItems);
     final freshWords = await words.addMissing(wantedWords);
+    final freshSummaries = await words.addSummaries(wantedSummaries);
     for (final r in fresh) {
-      await phone.remind(r.at, r.text, repeat: r.repeat);
+      await phone.remind(r.at, r.text, repeat: r.repeat, study: r.study);
     }
     final added = [
       for (final (count, name) in [
@@ -143,6 +160,7 @@ class Backup {
         (freshItems.length, 'liste maddesi'),
         (freshFacts.length, 'hafıza bilgisi'),
         (freshWords, 'kelime'),
+        (freshSummaries, 'ders özeti'),
       ])
         if (count > 0) '$count $name',
     ];
@@ -219,6 +237,10 @@ class Backup {
             final String spec => Repeat.parse(spec) ?? (throw _broken),
             _ => throw _broken,
           },
+          study: switch (item['ders']) {
+            null => null,
+            final id => Language.of(id)?.id ?? (throw _broken),
+          },
         ),
     ];
   }
@@ -255,6 +277,31 @@ class Backup {
             word,
             box,
             (DateTime.tryParse(time) ?? (throw _broken)).toLocal(),
+          )
+        else
+          throw _broken,
+    ];
+  }
+
+  static List<LessonSummary> _summaries(Object? items) {
+    if (items is! List) throw _broken;
+    return [
+      for (final item in items)
+        if (item case {
+          'zaman': final String time,
+          'dil': final String language,
+          'cumleler': final List<dynamic> lines,
+        })
+          LessonSummary(
+            (DateTime.tryParse(time) ?? (throw _broken)).toLocal(),
+            Language.of(language) ?? (throw _broken),
+            [
+              for (final l in lines)
+                if (l case [final String text, final String meaning])
+                  (text, meaning)
+                else
+                  throw _broken,
+            ],
           )
         else
           throw _broken,
