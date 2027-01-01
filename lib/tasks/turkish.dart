@@ -216,6 +216,52 @@ Answer? parseReminder(String text) {
   return words.any(done.contains) ? Answer.yes : null;
 }
 
+/// Uzun anlatının bir parçası: sonundaki "bu kadar" ayrılır. Anlatı bittiyse
+/// [Answer.yes], vazgeçildiyse [Answer.cancel], sürüyorsa null gelir.
+(String, Answer?) splitEnding(String text) {
+  const done = {
+    'bu kadar', 'hepsi bu', 'hepsi bu kadar', 'bitti', 'tamam', 'tamamdir', //
+    'tamam bitti', 'tamam bu kadar', 'baska yok', 'baska bir sey yok',
+  };
+  const cancel = {'vazgec', 'vazgectim', 'iptal', 'iptal et', 'bosver'};
+  final folded = fold(text);
+  if (done.contains(folded)) return ('', Answer.yes);
+  if (cancel.contains(folded)) return ('', Answer.cancel);
+  // "Süt bitti" anlatının parçası olabilir; cümle sonunda yalnızca bunlar sayılır.
+  for (final ending in const ['hepsi bu kadar', 'bu kadar', 'hepsi bu']) {
+    if (!folded.endsWith(' $ending')) continue;
+    final words = text.trim().split(RegExp(r'\s+'));
+    final rest = words.take(words.length - ending.split(' ').length);
+    return (rest.join(' '), Answer.yes);
+  }
+  return (text.trim(), null);
+}
+
+/// Önerilen kayıtlara verilen cevap. Yalnızca evet veya hayırdan ibaret
+/// değilse null; o zaman "ekmeği çıkar" gibi bir düzeltmedir.
+Answer? parseApproval(String text) {
+  const yes = {
+    'evet', 'olur', 'tamam', 'tamamdir', 'kaydet', 'onayla', 'onayliyorum', //
+    'tabii', 'tabi', 'aynen', 'elbette', 'dogru', 'guzel', 'super',
+  };
+  const no = {
+    'hayir', 'vazgec', 'vazgectim', 'iptal', 'bosver', 'kaydetme', //
+    'istemiyorum', 'olmaz',
+  };
+  const filler = {
+    'hepsi', 'hepsini', 'hicbirini', 'bunlari', 'lutfen', 'et', 'yako', //
+  };
+  final words = fold(text).split(' ');
+  if (!words.every(
+    (w) => yes.contains(w) || no.contains(w) || filler.contains(w),
+  )) {
+    return null;
+  }
+  // Şüphede kalınca hayır kazanır.
+  if (words.any(no.contains)) return Answer.no;
+  return words.any(yes.contains) ? Answer.yes : null;
+}
+
 /// WhatsApp'ın istediği ülke kodlu numara: "0532 123 45 67" -> "905321234567".
 String internationalNumber(String number) {
   final digits = number.replaceAll(RegExp(r'\D'), '');

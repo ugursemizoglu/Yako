@@ -15,6 +15,7 @@ class TaskPlan {
     this.run,
     this.after,
     this.rest = false,
+    this.collect = false,
     required this.result,
   });
 
@@ -34,6 +35,9 @@ class TaskPlan {
 
   /// İş bitince Yako uyur, yalnızca "Hey Yako" bekler.
   final bool rest;
+
+  /// Yako uzun bir anlatıyı dinleyip [TaskPlanner.bundle] ile ayırır.
+  final bool collect;
 
   /// Yapay zekaya bildirilen sonuç.
   final String result;
@@ -307,6 +311,14 @@ class TaskPlanner {
       },
     ),
     ToolSpec(
+      'kafa_topla',
+      'Kullanıcının dağınık anlattıklarını dinler; not, iş ve hatırlatma olarak '
+          'ayırıp onaya sunar. "Kafam karışık", "kafam çok dolu" veya '
+          '"aklımdakileri toparla" deyince çağır. Üzgün veya dertliyse çağırma, '
+          'onunla konuş.',
+      {'type': 'object', 'properties': <String, dynamic>{}},
+    ),
+    ToolSpec(
       'takvime_ekle',
       'Takvimde yeni etkinlik ekranını doldurup açar; kullanıcı kaydeder.',
       {
@@ -394,11 +406,23 @@ class TaskPlanner {
     ),
   ];
 
+  /// Dağınık bir anlatı yalnızca bunlara ayrılır.
+  static final sortSpecs = [
+    for (final spec in specs)
+      if (const {
+        'hatirlatma_kur',
+        'not_al',
+        'listeye_ekle',
+      }.contains(spec.name))
+        spec,
+  ];
+
   /// Bunların ve acil aramanın dışındaki işler kilitli telefonda yapılmaz.
   bool needsUnlock(ToolCall call) => switch (call.name) {
     'hatirlatma_kur' ||
     'not_al' ||
     'listeye_ekle' ||
+    'kafa_topla' ||
     'kapat' ||
     'dinlen' => false,
     'ara' => _emergencyNumber('${call.args['kisi']}') == null,
@@ -421,6 +445,13 @@ class TaskPlanner {
       'listeyi_oku' => _readList(args),
       'listede_isaretle' => _finishItems(args),
       'listeden_cikar' => _removeItems(args),
+      'kafa_topla' => Future.value(
+        const TaskPlan(
+          before: 'Anlat, dinliyorum. Bitince "bu kadar" de.',
+          collect: true,
+          result: 'Dinlendi',
+        ),
+      ),
       'takvime_ekle' => _event(args),
       'ara' => _call(args),
       'mesaj_yaz' => _message(args),
@@ -473,7 +504,69 @@ class TaskPlanner {
     );
   }
 
-  Future<TaskPlan> _remind(_Args args) async {
+  /// Bir anlatıdan çıkan kayıtları tek onayda toplar.
+  Future<TaskPlan> bundle(List<ToolCall> calls) async {
+    final noted = <String>[];
+    final items = <ListItem>[];
+    final timed = <Reminder>[];
+    for (final call in calls) {
+      final args = _Args(call.args);
+      final text = args.text('metin');
+      final wanted = args.list('ogeler');
+      switch (call.name) {
+        case 'hatirlatma_kur' when text.isNotEmpty:
+          try {
+            timed.add(_wanted(args));
+          } on TaskException {
+            // Zamanı geçmiş veya anlaşılmamış iş kaybolmasın.
+            items.add(ListItem(ListKind.todo, text));
+          }
+        // Gemini bazen "is_listesi_ekle" gibi bir ad uyduruyor; ada değil
+        // içeriğe bakılır ki iş sessizce kaybolmasın.
+        case _ when wanted.isNotEmpty:
+          final kind =
+              ListKind.of(args.text('liste')) ??
+              (call.name.contains(ListKind.shopping.id)
+                  ? ListKind.shopping
+                  : ListKind.todo);
+          items.addAll(wanted.map((t) => ListItem(kind, t)));
+        case _ when text.isNotEmpty:
+          noted.add(text);
+        default:
+          throw const TaskException('Anlattıklarını tam ayıramadım.');
+      }
+    }
+    final lines = [
+      for (final kind in ListKind.values)
+        if (items.where((i) => i.kind == kind) case final own
+            when own.isNotEmpty)
+          '${kind.title} listesine: ${joinWords(own.map((i) => i.text))}.',
+      if (timed.isNotEmpty)
+        'Hatırlatma: ${_ended(timed.map((r) => '${_when(r)}, ${r.text}').join('; '))}',
+      for (final text in noted) 'Not: ${_ended(text)}',
+    ].join(' ');
+    if (lines.isEmpty) {
+      throw const TaskException('Bunlardan kaydedecek bir şey çıkaramadım.');
+    }
+    if (timed.isNotEmpty) await _needNotify();
+    return TaskPlan(
+      confirm: 'Şunları çıkardım. $lines Kaydedeyim mi?',
+      run: () async {
+        if (noted.isNotEmpty) {
+          await notes.addAll([for (final text in noted) (now(), text)]);
+        }
+        await lists.add(items);
+        for (final r in timed) {
+          await phone.remind(r.at, r.text, repeat: r.repeat);
+        }
+      },
+      after: 'Hepsini kaydettim. Artık aklında tutmana gerek yok.',
+      result: 'Kaydedildi. $lines',
+    );
+  }
+
+  /// İstenen hatırlatma; henüz kurulmadığı için kimliği 0.
+  Reminder _wanted(_Args args) {
     final text = args.need('metin', 'Neyi hatırlatacağımı anlayamadım.');
     final repeat = _repeat(args);
     final at = args.time('zaman');
@@ -483,21 +576,30 @@ class TaskPlanner {
     if (repeat == null && !at.isAfter(now())) {
       throw const TaskException('O saat geçmiş. Ne zaman hatırlatayım?');
     }
+    return Reminder(0, at, text, repeat: repeat);
+  }
+
+  Future<void> _needNotify() async {
     if (!await phone.allow(Permit.notify)) {
       throw const TaskException(
         'Hatırlatabilmem için bildirim izni gerekiyor. Telefonun ayarlarından '
         'Yako uygulamasına izin verebilirsin.',
       );
     }
+  }
+
+  Future<TaskPlan> _remind(_Args args) async {
+    final wanted = _wanted(args);
+    final Reminder(:at, :text, :repeat) = wanted;
+    await _needNotify();
+    final when = _when(wanted);
     if (repeat != null) {
-      final when = repeat.describe(at);
       return TaskPlan(
         run: () => phone.remind(at, text, repeat: repeat),
         after: 'Tamam, hatırlatma kurdum: $text, $when.',
         result: 'Yinelenen hatırlatma kuruldu: $when, $text',
       );
     }
-    final when = describeTime(at, now());
     return TaskPlan(
       run: () => phone.remind(at, text),
       after: 'Tamam, $when için hatırlatma kurdum: $text.',
@@ -942,6 +1044,9 @@ ToolCall? localCommand(String text) {
   if (_call112.hasMatch(words)) return const ToolCall('ara', {'kisi': '112'});
   return switch (words) {
     'kapat' => const ToolCall('kapat', {}),
+    'kafam karisik' ||
+    'kafam cok karisik' ||
+    'kafam karisti' => const ToolCall('kafa_topla', {}),
     'dinlen' || 'kendini dinlenmeye al' => const ToolCall('dinlen', {}),
     _ => null,
   };

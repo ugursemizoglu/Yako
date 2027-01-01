@@ -623,6 +623,175 @@ void main() {
     });
   });
 
+  group('kafam karışık', () {
+    const milk = ToolCall('listeye_ekle', {
+      'liste': 'alisveris',
+      'ogeler': ['süt'],
+    });
+    const bread = ToolCall('listeye_ekle', {
+      'liste': 'alisveris',
+      'ogeler': ['ekmek'],
+    });
+    Future<List<String>> noted() async => [
+      for (final n in await planner.notes.all()) n.text,
+    ];
+    Future<List<String>> listed() async => [
+      for (final i in await planner.lists.open()) i.text,
+    ];
+    Future<void> say(List<Object> script) async {
+      voice.script.addAll(script);
+      unawaited(talk.start());
+      await pumpEventQueue(times: 200);
+    }
+
+    test('parçaları toplar, tek istekte ayırır, onayla kaydeder', () async {
+      provider.calls.add([milk]);
+      await say([
+        'kafam karışık',
+        'süt alacağım',
+        silence,
+        'başka da yok, bu kadar',
+        'evet',
+      ]);
+      expect(provider.asked.single.map(textOf), [
+        'süt alacağım. başka da yok,',
+      ]);
+      expect(voice.spoken, [
+        'Anlat, dinliyorum. Bitince "bu kadar" de.',
+        'Şunları çıkardım. Alışveriş listesine: süt. Kaydedeyim mi?',
+        'Hepsini kaydettim. Artık aklında tutmana gerek yok.',
+      ]);
+      expect(await listed(), ['süt']);
+      expect(await noted(), isEmpty);
+      expect(talk.phase, TalkPhase.listening);
+    });
+
+    test('düzeltme yeniden sorulur, ilk öneri kaydedilmez', () async {
+      provider.calls.addAll([
+        [milk],
+        [bread],
+      ]);
+      await say([
+        'kafam karışık',
+        'süt alacağım bu kadar',
+        'süt değil ekmek',
+        'evet',
+      ]);
+      expect(provider.asked.last.last, isA<UserSaid>());
+      expect(textOf(provider.asked.last.last), 'süt değil ekmek');
+      expect(await listed(), ['ekmek']);
+    });
+
+    test('hayır denirse hiçbir şey saklanmaz', () async {
+      provider.calls.add([milk]);
+      await say(['kafam karışık', 'süt alacağım bu kadar', 'hayır']);
+      expect(voice.spoken.last, 'Tamam, hiçbirini kaydetmedim.');
+      expect(await listed(), isEmpty);
+      expect(await noted(), isEmpty);
+    });
+
+    test('anlatırken vazgeçilir', () async {
+      await say(['kafam karışık', 'süt alacağım', 'vazgeç']);
+      expect(provider.asked, isEmpty);
+      expect(voice.spoken.last, 'Tamam, vazgeçtim.');
+      expect(await noted(), isEmpty);
+    });
+
+    test('yapay zeka hata verirse anlatılan not olur', () async {
+      provider.answer = () async => throw const ChatException('Hak doldu.');
+      await say(['kafam karışık', 'süt alacağım bu kadar']);
+      expect(
+        talk.notice,
+        'Hak doldu. Anlattıkların kaybolmasın diye not aldım.',
+      );
+      expect(await noted(), ['süt alacağım']);
+    });
+
+    test('dinleme bozulursa anlatılan not olur', () async {
+      await say([
+        'kafam karışık',
+        'süt alacağım',
+        const VoiceException('İnternet yok.'),
+      ]);
+      expect(talk.notice, contains('not aldım'));
+      expect(await noted(), ['süt alacağım']);
+    });
+
+    test('cevap gelmezse anlatılan not olur', () async {
+      provider.calls.add([milk]);
+      await say([
+        'kafam karışık',
+        'süt alacağım bu kadar',
+        silence,
+        silence,
+        silence,
+      ]);
+      expect(voice.spoken.last, contains('not aldım'));
+      expect(await noted(), ['süt alacağım']);
+      expect(await listed(), isEmpty);
+    });
+
+    test('uygulamadan çıkılırsa anlatılan not olur', () async {
+      await say(['kafam karışık', 'süt alacağım']);
+      await talk.stop();
+      await pumpEventQueue();
+      expect(await noted(), ['süt alacağım']);
+    });
+
+    test("anlatırken 112'yi ara çalışır", () async {
+      await say(['kafam karışık', 'süt alacağım', "112'yi ara"]);
+      expect(phone.done, ['çevir 112']);
+      expect(provider.asked, isEmpty);
+      expect(await noted(), ['süt alacağım']);
+    });
+
+    test('hatırlatma araya girer, anlatı sürer', () async {
+      provider.calls.add([milk]);
+      await say(['kafam karışık', 'süt alacağım']);
+      voice.script.addAll(['tamam', 'bu kadar', 'evet']);
+      phone.onReminder!(Reminder(7, DateTime(2026, 12, 31), 'ilaç'));
+      await pumpEventQueue(times: 200);
+      expect(phone.done, ['tamam 7']);
+      expect(voice.spoken, contains('Sen devam et.'));
+      expect(await listed(), ['süt']);
+    });
+
+    test('dertleşirse sohbet sürer', () async {
+      provider.answer = () async => '[dert] Zor bir gün olmuş.';
+      await say(['kafam karışık', 'çok yoruldum bu kadar', 'evet']);
+      expect(voice.spoken[1], 'Zor bir gün olmuş.');
+      expect(talk.feeling, Feeling.trouble);
+      expect(provider.asked.last.map(textOf).first, 'çok yoruldum');
+      expect(await noted(), isEmpty);
+    });
+
+    test('yapay zeka başlatırsa ilk söz de sayılır', () async {
+      provider.calls.addAll([
+        [const ToolCall('kafa_topla', {})],
+        [milk],
+      ]);
+      await say(['kafam çok dolu süt alacağım', 'bu kadar', 'evet']);
+      expect(provider.asked.last.map(textOf), ['kafam çok dolu süt alacağım']);
+      expect(await listed(), ['süt']);
+    });
+
+    testWidgets('uzun susunca anlatı bitmiş sayılır', (tester) async {
+      provider.calls.add([milk]);
+      voice.script.addAll(['kafam karışık', 'süt alacağım']);
+      unawaited(talk.start());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pump();
+      expect(talk.resting, isFalse);
+      expect(talk.phase, TalkPhase.confirming);
+      await talk.decide(true);
+      await tester.pump();
+      expect(await listed(), ['süt']);
+      await talk.stop();
+      await tester.pump(const Duration(seconds: 31));
+    });
+  });
+
   testWidgets('açılınca dinler, ayarlarda durur, anahtarla döner', (
     tester,
   ) async {

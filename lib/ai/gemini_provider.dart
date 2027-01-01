@@ -59,7 +59,8 @@ class GeminiProvider implements ChatProvider {
                   ],
                 },
               ],
-            'generationConfig': {'maxOutputTokens': 1024},
+            // Uzun bir anlatı ayrılırken tek cevapta çok işlev çağrılır.
+            'generationConfig': {'maxOutputTokens': 2048},
           }),
         )
         .timeout(timeout);

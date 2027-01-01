@@ -20,6 +20,8 @@ void main() {
       ("112'yi ara", 'ara'),
       ('112 ara', 'ara'),
       ('yüz on ikiyi ara', 'ara'),
+      ('Kafam karışık.', 'kafa_topla'),
+      ('kafam karışık ne yapacağımı bilmiyorum', null),
       ('ışığı kapat', null),
       ('kapatma', null),
       ('biraz dinlen dedi', null),
@@ -466,6 +468,91 @@ void main() {
       expect(one.confirm, isNull);
       expect(await shopping(), ['süt', 'badem sütü']);
     });
+  });
+
+  test('anlatının sonu ayrılır', () {
+    for (final (text, rest, end) in [
+      ('Süt alacağım, bu kadar.', 'Süt alacağım,', Answer.yes),
+      ('Bu kadar', '', Answer.yes),
+      ('tamam', '', Answer.yes),
+      ('Vazgeç', '', Answer.cancel),
+      ('süt bitti', 'süt bitti', null),
+      ('tamam bir de kira var', 'tamam bir de kira var', null),
+    ]) {
+      expect(splitEnding(text), (rest, end), reason: text);
+    }
+  });
+
+  test('öneriye cevap: evet, hayır veya düzeltme', () {
+    for (final (text, answer) in [
+      ('Evet, hepsini kaydet', Answer.yes),
+      ('Hayır vazgeçtim', Answer.no),
+      ('evet ama sütü çıkar', null),
+      ('hayır dişçi salı günü', null),
+      ('hepsini', null),
+      ('', null),
+    ]) {
+      expect(parseApproval(text), answer, reason: text);
+    }
+  });
+
+  test('anlatı tek onayda toplanır, zamanı geçen iş listeye düşer', () async {
+    final plan = await planner.bundle(const [
+      ToolCall('hatirlatma_kur', {
+        'metin': 'dişçi',
+        'zaman': '2027-01-01T09:00',
+      }),
+      ToolCall('hatirlatma_kur', {
+        'metin': 'kargoyu sor',
+        'zaman': '2026-12-31T09:00',
+      }),
+      ToolCall('hatirlatma_kur', {
+        'metin': 'ilaç',
+        'zaman': '2027-01-01T08:00',
+        'yineleme': 'gunluk',
+      }),
+      ToolCall('listeye_ekle', {
+        'liste': 'alisveris',
+        'ogeler': ['süt', 'ekmek'],
+      }),
+      ToolCall('not_al', {'metin': 'Anahtar çekmecede'}),
+    ]);
+    expect(
+      plan.confirm,
+      'Şunları çıkardım. Alışveriş listesine: süt ve ekmek. '
+      'İş listesine: kargoyu sor. '
+      'Hatırlatma: yarın 09:00, dişçi; her gün 08:00, ilaç. '
+      'Not: Anahtar çekmecede. Kaydedeyim mi?',
+    );
+    expect(phone.done, isEmpty);
+    expect(await planner.notes.all(), isEmpty);
+    await plan.run!();
+    expect(phone.done, [
+      'hatırlat 2027-01-01 09:00:00.000 dişçi',
+      'hatırlat 2027-01-01 08:00:00.000 ilaç D',
+    ]);
+    expect(await planner.lists.open(), hasLength(3));
+    expect((await planner.notes.all()).single.text, 'Anahtar çekmecede');
+  });
+
+  test('uydurulan işlev adı ve eksik kayıt sessizce kaybolmaz', () async {
+    final plan = await planner.bundle(const [
+      ToolCall('is_listesi_ekle', {
+        'ogeler': ['muayeneyi araştır'],
+      }),
+      ToolCall('alisveris_ekle', {
+        'ogeler': ['süt'],
+      }),
+    ]);
+    expect(plan.result, contains('Alışveriş listesine: süt.'));
+    expect(plan.result, contains('İş listesine: muayeneyi araştır.'));
+    expect(
+      planner.bundle(const [
+        ToolCall('not_al', {'metin': 'x'}),
+        ToolCall('ara', {'kisi': 'Anne'}),
+      ]),
+      failsWith('tam ayıramadım'),
+    );
   });
 
   test('her tanıtılan iş tanınıyor', () {

@@ -306,7 +306,7 @@ class TalkController extends ChangeNotifier {
     if (localCommand(text) case final command?) {
       // Geçmişe girmez; yoksa model işlev çağırmadan "yaptım" demeyi öğrenir.
       feeling = Feeling.calm;
-      await _doTask(command, session);
+      await _doTask(command, provider, session);
       return;
     }
     _set(TalkPhase.thinking);
@@ -318,7 +318,9 @@ class TalkController extends ChangeNotifier {
       tools: TaskPlanner.specs,
     );
     if (session != _session) return;
-    if (reply.calls.isNotEmpty) return _doTasks(question, reply, session);
+    if (reply.calls.isNotEmpty) {
+      return _doTasks(question, reply, provider, session);
+    }
 
     final (mood, body) = splitFeeling(reply.text);
     if (forSpeech(body).isEmpty) {
@@ -339,13 +341,18 @@ class TalkController extends ChangeNotifier {
     }
   }
 
-  Future<void> _doTasks(UserSaid question, ChatReply reply, int session) async {
+  Future<void> _doTasks(
+    UserSaid question,
+    ChatReply reply,
+    ChatProvider provider,
+    int session,
+  ) async {
     feeling = Feeling.calm;
     final results = <String>[];
     for (final call in reply.calls) {
       results.add(
         session == _session && _interrupt == null
-            ? await _doTask(call, session)
+            ? await _doTask(call, provider, session, asked: question.text)
             : 'Yarıda kaldı, yapılmadı',
       );
     }
@@ -356,8 +363,14 @@ class TalkController extends ChangeNotifier {
     ]);
   }
 
-  /// İşi yapar ve yapay zekaya bildirilecek sonucu döndürür.
-  Future<String> _doTask(ToolCall call, int session) async {
+  /// İşi yapar ve yapay zekaya bildirilecek sonucu döndürür. [asked] işi
+  /// isteten sözdür; yerel komutta yoktur.
+  Future<String> _doTask(
+    ToolCall call,
+    ChatProvider provider,
+    int session, {
+    String? asked,
+  }) async {
     try {
       if (planner.needsUnlock(call) && !await _hold(planner.phone.unlock)) {
         throw const TaskException('Bunun için önce telefonun kilidini aç.');
@@ -390,6 +403,9 @@ class TalkController extends ChangeNotifier {
       }
       // Kullanıcı bu arada uygulamadan çıktıysa arkasından iş yapma.
       if (session != _session) return 'Yarıda kaldı, yapılmadı';
+      if (plan.collect) {
+        return await _clearMind(provider, [?asked], session);
+      }
       if (plan.run case final run?) {
         // Ardından konuşulacaksa kısa süre öne geçen ekran sohbeti kesmesin.
         plan.after == null ? await run() : await _hold(run);
@@ -400,6 +416,146 @@ class TalkController extends ChangeNotifier {
     } on TaskException catch (e) {
       await _say(e.message, session);
       return 'Yapılamadı: ${e.message}';
+    }
+  }
+
+  /// Uzun bir anlatıyı dinler, yapay zekaya ayırtır, onayla kaydeder.
+  /// Kullanıcı vazgeçmedikçe [told] kaybolmaz: iş yarıda kalırsa not olur.
+  Future<String> _clearMind(
+    ChatProvider provider,
+    List<String> told,
+    int session,
+  ) async {
+    try {
+      final end = await _collect(told, session);
+      if (end == Answer.cancel || (end == Answer.yes && told.isEmpty)) {
+        told.clear();
+        if (!resting) await _giveUp(session);
+        return 'Kullanıcı vazgeçti';
+      }
+      if (end == Answer.yes) return await _sort(provider, told, session);
+      await _keep(told);
+      return 'Yarıda kaldı';
+    } on ChatException catch (e) {
+      throw ChatException('${e.message}${await _keep(told)}');
+    } on VoiceException catch (e) {
+      throw VoiceException('${e.message}${await _keep(told)}', kind: e.kind);
+    } on TaskException catch (e) {
+      throw TaskException('${e.message}${await _keep(told)}');
+    }
+  }
+
+  /// Anlatılanı olduğu gibi not alır; kullanıcıya söylenecek eki döndürür.
+  Future<String> _keep(List<String> told) async {
+    if (told.isEmpty) return '';
+    try {
+      await planner.notes.add(planner.now(), told.join('. '));
+      told.clear();
+      return ' Anlattıkların kaybolmasın diye not aldım.';
+    } on TaskException {
+      return ' Anlattıklarını da saklayamadım.';
+    }
+  }
+
+  /// "Bu kadar" denene veya uzun süre susulana kadar duyduklarını [told]'a
+  /// ekler. Başka bir komut veya çıkış yarıda keserse null döner.
+  Future<Answer?> _collect(List<String> told, int session) async {
+    while (session == _session && _interrupt == null) {
+      if (_due.isNotEmpty) {
+        await _remind(_due.removeAt(0), session);
+        if (_interrupt == null) await _say('Sen devam et.', session);
+        continue;
+      }
+      final text = await _listen(session);
+      if (session != _session) return null;
+      if (text == null) {
+        if (!resting) continue; // Hatırlatma araya girdi.
+        if (told.isNotEmpty) resting = false;
+        return Answer.yes;
+      }
+      if (localCommand(text) case final command?) {
+        if (command.name == 'kafa_topla') continue;
+        _interrupt = text;
+        return null;
+      }
+      final (rest, end) = splitEnding(text);
+      if (rest.isNotEmpty) told.add(rest);
+      if (end != null) return end;
+    }
+    return null;
+  }
+
+  Future<String> _sort(
+    ChatProvider provider,
+    List<String> told,
+    int session,
+  ) async {
+    const again = 'Kaydedeyim mi? Yanlış varsa söyle, düzelteyim.';
+    final story = UserSaid(told.join('. '));
+    var messages = <ChatMessage>[story];
+    while (true) {
+      _set(TalkPhase.thinking);
+      final reply = await provider.reply(
+        system: '${yakoSystem(planner.now())}$sortMindPrompt',
+        messages: messages,
+        tools: TaskPlanner.sortSpecs,
+      );
+      if (session != _session) {
+        await _keep(told);
+        return 'Yarıda kaldı';
+      }
+      if (reply.calls.isEmpty) {
+        // Kaydedilecek iş yok, dertleşiyor; sohbet oradan sürsün.
+        final (mood, body) = splitFeeling(reply.text);
+        if (forSpeech(body).isEmpty) {
+          throw const ChatException('Boş bir cevap geldi.');
+        }
+        told.clear();
+        _remember([story, YakoSaid(reply.text.trim())]);
+        feeling = mood;
+        await _say(body, session);
+        return 'Kaydedilecek bir şey çıkmadı';
+      }
+
+      feeling = Feeling.calm;
+      heard = ''; // Uzun anlatı, sorulan listeyi ekranın altına itmesin.
+      final plan = await planner.bundle(reply.calls);
+      String? change;
+      final agreed = await _ask(plan, plan.confirm!, again, (text) {
+        final answer = parseApproval(text);
+        if (answer != null || fold(text).isEmpty) return answer;
+        change = text;
+        return Answer.cancel;
+      }, session);
+      if (session != _session || _interrupt != null) {
+        await _keep(told);
+        return 'Yarıda kaldı, yapılmadı';
+      }
+      if (change case final wish?) {
+        heard = wish;
+        messages = [
+          ...messages,
+          TasksDone(reply, [
+            for (final _ in reply.calls) 'Önerildi, henüz kaydedilmedi',
+          ]),
+          YakoSaid('[sakin] ${plan.confirm}'),
+          UserSaid(wish),
+        ];
+        continue;
+      }
+      if (agreed == null) {
+        await _say('Cevap duyamadım.${await _keep(told)}', session);
+        return 'Kullanıcı cevap vermedi, anlattıkları not alındı';
+      }
+      if (!agreed) {
+        told.clear();
+        await _say('Tamam, hiçbirini kaydetmedim.', session);
+        return 'Kullanıcı onaylamadı, yapılmadı';
+      }
+      await plan.run!();
+      told.clear();
+      await _say(plan.after!, session);
+      return plan.result;
     }
   }
 
