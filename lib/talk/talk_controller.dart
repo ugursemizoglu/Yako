@@ -47,6 +47,7 @@ class TalkController extends ChangeNotifier {
   final Duration silenceLimit;
 
   final List<ChatMessage> _history = [];
+  int _removals = 0;
 
   /// Süren sohbetin kimliği; değişince eski sohbetin işleri yok sayılır.
   int _session = 0;
@@ -311,9 +312,16 @@ class TalkController extends ChangeNotifier {
     }
     _set(TalkPhase.thinking);
 
+    final facts = await planner.facts();
+    if (session != _session) return;
+    if (_removals != planner.memory.removals) {
+      // Unutulan bilgi sohbetin geçmişinden de silinsin.
+      _removals = planner.memory.removals;
+      _history.clear();
+    }
     final question = UserSaid(text);
     final reply = await provider.reply(
-      system: yakoSystem(planner.now()),
+      system: yakoSystem(planner.now(), facts: facts),
       messages: [..._history, question],
       tools: TaskPlanner.specs,
     );

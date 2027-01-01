@@ -20,6 +20,7 @@ class Backup {
     required this.phone,
     required this.notes,
     required this.lists,
+    required this.memory,
     required this.files,
     this.now = DateTime.now,
   });
@@ -29,6 +30,7 @@ class Backup {
   final PhoneActions phone;
   final Notes notes;
   final Lists lists;
+  final Notes memory;
   final UserFiles files;
   final DateTime Function() now;
 
@@ -40,6 +42,7 @@ class Backup {
     final reminders = await phone.reminders();
     final allNotes = await notes.all();
     final open = await lists.open();
+    final facts = await memory.all();
     final t = now();
     String two(int n) => n.toString().padLeft(2, '0');
     final saved = await _pick(
@@ -57,10 +60,8 @@ class Backup {
                 'yineleme': ?r.repeat?.spec,
               },
           ],
-          'notlar': [
-            for (final n in allNotes)
-              {'zaman': n.at.toUtc().toIso8601String(), 'metin': n.text},
-          ],
+          'notlar': _texts(allNotes),
+          'hafiza': _texts(facts),
           'listeler': [
             for (final i in open) {'liste': i.kind.id, 'metin': i.text},
           ],
@@ -69,9 +70,21 @@ class Backup {
     );
     return saved
         ? 'Yedek kaydedildi: ${reminders.length} hatırlatma, '
-              '${allNotes.length} not, ${open.length} liste maddesi.'
+              '${allNotes.length} not, ${open.length} liste maddesi, '
+              '${facts.length} hafıza bilgisi.'
         : null;
   });
+
+  static List<Map<String, String>> _texts(List<Note> notes) => [
+    for (final n in notes)
+      {'zaman': n.at.toUtc().toIso8601String(), 'metin': n.text},
+  ];
+
+  /// [wanted] içinden [notes] dosyasında olmayanlar.
+  static Future<List<_Item>> _missing(Notes notes, List<_Item> wanted) async {
+    final known = {for (final n in await notes.all()) (n.at, n.text)};
+    return wanted.where(known.add).toList();
+  }
 
   /// Yedektekileri telefondakilere ekler; telefondaki hiçbir şeyi silmez.
   Future<String?> restore() => _guard(() async {
@@ -82,6 +95,7 @@ class Backup {
     final wanted = _reminders(json['hatirlatmalar']);
     // Eski sürümlerin yedeğinde bu bölümler yok.
     final wantedNotes = _items(json['notlar'] ?? const <Object?>[]);
+    final wantedFacts = _items(json['hafiza'] ?? const <Object?>[]);
     final wantedItems = _listItems(json['listeler'] ?? const <Object?>[]);
 
     final known = {for (final r in await phone.reminders()) _key(r)};
@@ -92,22 +106,32 @@ class Backup {
       // Yinelenenin zamanı geçmez; telefon sıradaki seferi bulur.
       (r.repeat != null || r.at.isAfter(now()) ? fresh : late).add(r);
     }
-    final knownNotes = {for (final n in await notes.all()) (n.at, n.text)};
-    final freshNotes = wantedNotes.where(knownNotes.add).toList();
+    final freshNotes = await _missing(notes, wantedNotes);
+    final freshFacts = await _missing(memory, wantedFacts);
     if (fresh.isNotEmpty && !await phone.allow(Permit.notify)) {
       throw const TaskException(
         'Hatırlatmaları geri yükleyebilmem için bildirim izni gerekiyor.',
       );
     }
     if (freshNotes.isNotEmpty) await notes.addAll(freshNotes);
+    if (freshFacts.isNotEmpty) await memory.addAll(freshFacts);
     final freshItems = await lists.add(wantedItems);
     for (final r in fresh) {
       await phone.remind(r.at, r.text, repeat: r.repeat);
     }
+    final added = [
+      for (final (count, name) in [
+        (fresh.length, 'hatırlatma'),
+        (freshNotes.length, 'not'),
+        (freshItems.length, 'liste maddesi'),
+        (freshFacts.length, 'hafıza bilgisi'),
+      ])
+        if (count > 0) '$count $name',
+    ];
     return [
-      fresh.isEmpty && freshNotes.isEmpty && freshItems.isEmpty
+      added.isEmpty
           ? 'Yedekte eklenecek yeni bir şey yok.'
-          : '${joinWords([if (fresh.isNotEmpty) '${fresh.length} hatırlatma', if (freshNotes.isNotEmpty) '${freshNotes.length} not', if (freshItems.isNotEmpty) '${freshItems.length} liste maddesi'])} geri yüklendi.',
+          : '${joinWords(added)} geri yüklendi.',
       if (late.isNotEmpty)
         'Zamanı geçtiği için eklenmeyen: '
             '${late.map((r) => '${r.text} (${describeTime(r.at, now())})').join(', ')}.',

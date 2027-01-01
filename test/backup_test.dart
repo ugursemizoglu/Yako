@@ -15,6 +15,7 @@ void main() {
   late Backup backup;
   late Notes notes;
   late Lists lists;
+  late Notes memory;
   var now = DateTime(2027, 1, 1, 12);
 
   setUp(() {
@@ -23,10 +24,12 @@ void main() {
     files = FakeFiles();
     notes = Notes(FakeStore());
     lists = Lists(FakeStore());
+    memory = Notes.memory(FakeStore());
     backup = Backup(
       phone: phone,
       notes: notes,
       lists: lists,
+      memory: memory,
       files: files,
       now: () => now,
     );
@@ -39,7 +42,8 @@ void main() {
     ];
     expect(
       await backup.save(),
-      'Yedek kaydedildi: 2 hatırlatma, 0 not, 0 liste maddesi.',
+      'Yedek kaydedildi: 2 hatırlatma, 0 not, 0 liste maddesi, '
+      '0 hafıza bilgisi.',
     );
     expect(files.name, 'yako-yedek-2027-01-01.json');
 
@@ -99,6 +103,16 @@ void main() {
     await lists.remove(await lists.open(ListKind.shopping));
     expect(await backup.restore(), '2 liste maddesi geri yüklendi.');
     expect(await lists.open(), hasLength(3));
+  });
+
+  test('hafıza yedeğe girer, notlara karışmaz', () async {
+    await memory.add(now, 'Kızımın adı Elif');
+    await backup.save();
+    await memory.clear();
+    expect(await backup.restore(), '1 hafıza bilgisi geri yüklendi.');
+    expect((await memory.all()).single.text, 'Kızımın adı Elif');
+    expect(await notes.all(), isEmpty);
+    expect(await backup.restore(), contains('yeni bir şey yok'));
   });
 
   test('notlardan önceki yedek de açılır', () async {

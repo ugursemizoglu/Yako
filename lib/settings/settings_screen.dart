@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../backup/backup.dart';
 import '../backup/backup_section.dart';
 import '../character/mood_screen.dart';
+import '../memory/memory_section.dart';
+import '../notes/notes.dart';
 import '../wake/wake.dart';
 import '../wake/wake_section.dart';
 import 'key_store.dart';
@@ -13,11 +15,13 @@ class SettingsScreen extends StatefulWidget {
     required this.keyStore,
     required this.wake,
     required this.backup,
+    required this.memory,
   });
 
   final KeyStore keyStore;
   final Wake wake;
   final Backup backup;
+  final Notes memory;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -109,6 +113,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             TextButton(onPressed: _delete, child: const Text('Anahtarı sil')),
           const SizedBox(height: 32),
           WakeSection(wake: widget.wake),
+          const SizedBox(height: 32),
+          MemorySection(memory: widget.memory),
           const SizedBox(height: 32),
           BackupSection(backup: widget.backup),
           const SizedBox(height: 16),

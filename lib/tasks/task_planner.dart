@@ -70,15 +70,22 @@ class TaskPlanner {
     this.phone, {
     required this.notes,
     required this.lists,
+    required this.memory,
     this.now = DateTime.now,
   });
 
   /// Bir kerede sesli okunan en fazla not.
   static const maxNotesRead = 5;
 
+  /// Hepsi her sohbette yapay zekaya gittiği için sınırlı.
+  static const maxFacts = 100;
+
   final PhoneActions phone;
   final Notes notes;
   final Lists lists;
+
+  /// Kullanıcı hakkında akılda tutulanlar.
+  final Notes memory;
   final DateTime Function() now;
 
   static const _emergency = {'112', '110', '155', '156', '177'};
@@ -179,8 +186,9 @@ class TaskPlanner {
     }),
     ToolSpec(
       'not_al',
-      'Kullanıcının söylediğini not olarak saklar. "Not al", "şunu yaz", '
-          '"aklında tut" deyince çağır. Zamanı söylenen işler için '
+      'Kullanıcının söylediğini not olarak saklar. "Not al", "şunu yaz" '
+          'deyince çağır. Eşyanın yeri veya bir fikir gibi gündelik bilgiler '
+          '"aklında tut" dense de nottur. Zamanı söylenen işler için '
           'hatirlatma_kur kullan.',
       {
         'type': 'object',
@@ -253,6 +261,58 @@ class TaskPlanner {
           'hangi': {
             'type': 'string',
             'description': 'Notta geçen kelimeler; son not için boş bırak',
+          },
+        },
+      },
+    ),
+    ToolSpec(
+      'hafizaya_al',
+      'Kullanıcının kendisi, yakınları, sevdikleri veya alışkanlıkları '
+          'hakkında kalıcı bir bilgiyi aklında tutar. Yalnızca kullanıcı "bunu '
+          'unutma", "aklında tut", "bunu bil" gibi bir sözle isterse çağır. '
+          'Zamanı söylenen işler için hatirlatma_kur kullan.',
+      {
+        'type': 'object',
+        'properties': {
+          'bilgi': {
+            'type': 'string',
+            'description':
+                'Kullanıcının ağzından, tek başına anlaşılan kısa cümle; '
+                '"bunu" gibi sözlerin yerine neyin kastedildiğini yaz',
+          },
+          'eskisi': {
+            'type': 'string',
+            'description':
+                'Yalnızca yeni bilgi, aklında tuttuklarından birinin yerine '
+                'geçiyorsa o bilgi, aynen',
+          },
+        },
+        'required': ['bilgi'],
+      },
+    ),
+    ToolSpec(
+      'hafizayi_oku',
+      'Kullanıcı hakkında akılda tutulanların hepsini sesli okur. "Hakkımda ne '
+          'biliyorsun?", "aklında neler var?" deyince çağır. Tek bir bilgi '
+          'sorulursa çağırma, biliyorsan kendin cevapla.',
+      {'type': 'object', 'properties': <String, dynamic>{}},
+    ),
+    ToolSpec(
+      'hafizadan_sil',
+      'Akılda tutulan bir bilgiyi unutur. "Bunu unut", "artık bunu bilme" '
+          'deyince çağır.',
+      {
+        'type': 'object',
+        'properties': {
+          'hangi': {
+            'type': 'string',
+            'description':
+                'Unutulacak bilgi, aklında tuttuklarındaki haliyle aynen. '
+                'Hangisi olduğu belli değilse boş bırak',
+          },
+          'hepsi': {
+            'type': 'boolean',
+            'description': 'Yalnızca "hakkımdaki her şeyi unut" için',
           },
         },
       },
@@ -421,6 +481,7 @@ class TaskPlanner {
   bool needsUnlock(ToolCall call) => switch (call.name) {
     'hatirlatma_kur' ||
     'not_al' ||
+    'hafizaya_al' ||
     'listeye_ekle' ||
     'kafa_topla' ||
     'kapat' ||
@@ -441,6 +502,9 @@ class TaskPlanner {
       'not_duzelt' => _editNote(args),
       'not_sil' => _deleteNote(args),
       'not_paylas' => _shareNote(args),
+      'hafizaya_al' => _learn(args),
+      'hafizayi_oku' => _recall(),
+      'hafizadan_sil' => _unlearn(args),
       'listeye_ekle' => _addToList(args),
       'listeyi_oku' => _readList(args),
       'listede_isaretle' => _finishItems(args),
@@ -786,6 +850,115 @@ class TaskPlanner {
       );
     }
     return found.single;
+  }
+
+  /// Sohbette kullanılacak bilgiler. Kilitliyken başkası sorabileceği için
+  /// boştur; dosya bozuksa da sohbet sürer, sorunu [_recall] söyler.
+  Future<List<String>> facts() async {
+    try {
+      if (await phone.locked()) return const [];
+      final all = await memory.all();
+      return [
+        for (final f in all.skip(
+          all.length > maxFacts ? all.length - maxFacts : 0,
+        ))
+          f.text,
+      ];
+    } on TaskException {
+      return const [];
+    }
+  }
+
+  Future<TaskPlan> _learn(_Args args) async {
+    final text = args.need('bilgi', 'Neyi aklımda tutacağımı anlayamadım.');
+    final all = await memory.all();
+    if (all.any((f) => fold(f.text) == fold(text))) {
+      return const TaskPlan(
+        after: 'Bunu zaten biliyorum.',
+        result: 'Zaten akılda',
+      );
+    }
+    final old = fold(args.text('eskisi'));
+    final replaced = all
+        .where((f) => old.isNotEmpty && fold(f.text) == old)
+        .firstOrNull;
+    if (replaced != null) {
+      return TaskPlan(
+        confirm:
+            'Aklımda şu var: ${_ended(replaced.text)} Yerine şunu yazayım mı: '
+            '${_ended(text)}',
+        detail: text,
+        run: () => memory.edit(replaced.id, text),
+        after: 'Tamam, yenisini aklımda tutuyorum.',
+        result: 'Bilgi değişti: $text',
+      );
+    }
+    if (all.length >= maxFacts) {
+      throw const TaskException(
+        'Aklım doldu. Ayarlardaki hafızadan birkaçını siler misin?',
+      );
+    }
+    return TaskPlan(
+      run: () => memory.add(now(), text),
+      after: 'Aklımda: $text',
+      result: 'Akılda tutuldu: $text',
+    );
+  }
+
+  Future<TaskPlan> _recall() async {
+    const most = 10;
+    final all = await memory.all();
+    if (all.isEmpty) {
+      return const TaskPlan(
+        after:
+            'Hakkında henüz bir şey bilmiyorum. "Bunu unutma" dersen '
+            'aklımda tutarım.',
+        result: 'Hafıza boş',
+      );
+    }
+    final said = [
+      'Aklımda ${all.length} şey var.',
+      for (final f in all.reversed.take(most)) _ended(f.text),
+      if (all.length > most) 'Kalanını ayarlarda görebilirsin.',
+    ].join(' ');
+    return TaskPlan(after: said, result: said);
+  }
+
+  Future<TaskPlan> _unlearn(_Args args) async {
+    final all = await memory.all();
+    if (all.isEmpty) throw const TaskException('Aklımda zaten bir şey yok.');
+    if (args.flag('hepsi')) {
+      return TaskPlan(
+        confirm: 'Hakkında bildiğim ${all.length} şeyin hepsini unutayım mı?',
+        run: memory.clear,
+        after: 'Hepsini unuttum.',
+        result: 'Hafıza silindi',
+      );
+    }
+    final query = args.text('hangi');
+    final found = query.isEmpty
+        ? [all.last]
+        : namedItems(query, all, (f) => f.text);
+    if (found.isEmpty) {
+      throw const TaskException('Aklımda böyle bir şey yok.');
+    }
+    if (found.length > 1) {
+      throw TaskException(
+        'Buna uyan ${found.length} şey var: '
+        '${found.reversed.take(3).map((f) => _short(f.text)).join(' ')} '
+        'Hangisini unutayım?',
+      );
+    }
+    final fact = found.single;
+    return TaskPlan(
+      // "Bunu unut" bambaşka bir şey için de denmiş olabilir.
+      confirm: fold(query) == fold(fact.text)
+          ? null
+          : 'Şunu unutayım mı: ${_ended(fact.text)}',
+      run: () => memory.remove(fact.id),
+      after: 'Unuttum: ${fact.text}',
+      result: 'Unutuldu',
+    );
   }
 
   /// Arkasından gelen cümleyle karışmasın.

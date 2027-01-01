@@ -42,6 +42,7 @@ her dediğini de onaylamaz. 😏
 | 📝 **Not** | "Not al, anahtarı çekmeceye koydum" de; sonra "anahtarı nereye koymuştum?" diye sor. Okur, arar, düzeltir, siler. Samsung Notes'a da gönderebilir. |
 | 🛒 **Alışveriş ve iş listesi** | "Süt ve ekmek alınacak" de, yazsın; "sütü aldım" de, listeden düşsün. |
 | 🧠 **"Kafam karışık"** | Aklındakileri dağınık da olsa anlat, "bu kadar" de. Yako not, iş, alışveriş ve hatırlatma olarak ayırır, okur, onaylarsan kaydeder. "Dişçi salı günü" diye düzeltebilirsin. |
+| 💙 **Hafıza** | "Bunu unutma, kızımın adı Elif" de; sonraki sohbetlerde de bilsin. "Hakkımda ne biliyorsun?" deyince sayar, "bunu unut" deyince siler. Ayarlardan da görüp silebilirsin. |
 | 📅 **Takvim** | Etkinliği doldurur, sen kaydedersin. |
 | 📱 **Uygulama aç, "kapat" de** | Uygulamayı açar; "kapat" deyince medyayı durdurup ana ekrana döner. Küçük pencerede oynayan video durur ama pencere ekranda kalabilir. |
 
@@ -113,6 +114,8 @@ Hepsi kodla çizilir, resim dosyası kullanılmaz: [`yako_painter.dart`](lib/cha
   geliştirmek için kullanabilir; çok özel bilgileri söyleme.
 - **Notların ve listelerin** telefonunda durur. Ama eklerken ve okurken söylenenler, sohbetin parçası
   olduğu için Gemini'ye de gider; şifre gibi şeyleri not aldırma.
+- **Hafıza** telefonunda durur, ama Yako seni tanısın diye sohbet ederken Gemini'ye de gönderilir.
+  Telefon kilitliyken gönderilmez. Unutturduğun bilgi telefondan silinir.
 - **Arama ve mesaj** her zaman senin onayını bekler.
 
 > [!WARNING]
@@ -141,6 +144,7 @@ flowchart LR
 | [`lib/character`](lib/character) | Yako'nun çizimi ve halleri |
 | [`lib/talk`](lib/talk) | Sohbet akışı ve ana ekran |
 | [`lib/tasks`](lib/tasks) | Telefon işleri, onaylar, Türkçe tarih ve isim eşleştirme |
+| [`lib/memory`](lib/memory) | Ayarlardaki hafıza listesi |
 | [`lib/ai`](lib/ai) | Kişilik ve yapay zeka bağlantısı (sağlayıcı değiştirilebilir) |
 | [`android/.../yako`](android/app/src/main/kotlin/com/yakamoz/yako) | Ses, uyandırma ve telefon işlerinin Kotlin tarafı |
 
@@ -159,7 +163,7 @@ Testler için: `flutter test`
 - [x] Alışveriş ve iş listesi
 - [x] Yinelenen hatırlatma
 - [x] "Kafam karışık": dağınık anlatılanı toparlama
-- [ ] Hafıza: hatırlasın, "bunu unut" deyince silsin
+- [x] Hafıza: hatırlasın, "bunu unut" deyince silsin
 - [ ] Sabah özeti
 - [ ] DeepSeek ve yerel Ollama desteği
 - [ ] iOS

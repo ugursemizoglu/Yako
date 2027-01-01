@@ -81,6 +81,7 @@ class _TalkScreenState extends State<TalkScreen> {
           keyStore: widget.keyStore,
           wake: widget.wake,
           backup: widget.backup,
+          memory: controller.planner.memory,
         ),
       ),
     );

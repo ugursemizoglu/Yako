@@ -44,6 +44,7 @@ void main() {
       phone,
       notes: Notes(FakeStore()),
       lists: Lists(FakeStore()),
+      memory: Notes.memory(FakeStore()),
       now: () => DateTime(2026, 12, 31, 21, 30),
     );
   });
@@ -553,6 +554,87 @@ void main() {
       ]),
       failsWith('tam ayıramadım'),
     );
+  });
+
+  group('hafıza', () {
+    setUp(() async {
+      await run('hafizaya_al', {'bilgi': 'Kızımın adı Elif'});
+      await run('hafizaya_al', {'bilgi': 'Kahveyi şekersiz içerim'});
+    });
+
+    test('saklar, çoğaltmaz, okur; kilitliyken kullanılmaz', () async {
+      expect(
+        (await run('hafizaya_al', {'bilgi': 'kızımın adı elif.'})).after,
+        'Bunu zaten biliyorum.',
+      );
+      expect(
+        (await run('hafizayi_oku', {})).after,
+        'Aklımda 2 şey var. Kahveyi şekersiz içerim. Kızımın adı Elif.',
+      );
+      expect(await planner.facts(), hasLength(2));
+      expect(await planner.notes.all(), isEmpty);
+      phone.isLocked = true;
+      expect(await planner.facts(), isEmpty);
+      for (final name in ['hafizayi_oku', 'hafizadan_sil']) {
+        expect(planner.needsUnlock(ToolCall(name, const {})), isTrue);
+      }
+    });
+
+    test('değişen bilgi onayla eskisinin yerine geçer', () async {
+      final plan = await run('hafizaya_al', {
+        'bilgi': 'Kahveyi sütlü içerim',
+        'eskisi': 'kahveyi şekersiz içerim',
+      });
+      expect(plan.confirm, contains('Kahveyi şekersiz içerim.'));
+      expect(await planner.facts(), [
+        'Kızımın adı Elif',
+        'Kahveyi sütlü içerim',
+      ]);
+    });
+
+    test('unutur; tam belli değilse önce sorar', () async {
+      expect(
+        (await planner.plan(const ToolCall('hafizadan_sil', {}))).confirm,
+        contains('Kahveyi şekersiz'),
+      );
+      expect(
+        (await planner.plan(
+          const ToolCall('hafizadan_sil', {'hangi': 'kızım'}),
+        )).confirm,
+        contains('Elif'),
+      );
+      await expectLater(
+        run('hafizadan_sil', {'hangi': 'araba plakası'}),
+        failsWith('böyle bir şey yok'),
+      );
+      final plan = await run('hafizadan_sil', {'hangi': 'Kızımın adı Elif'});
+      expect(plan.confirm, isNull);
+      expect(plan.result, isNot(contains('Elif')));
+      expect(await planner.facts(), ['Kahveyi şekersiz içerim']);
+    });
+
+    test('hepsini unutmak onay ister', () async {
+      final plan = await run('hafizadan_sil', {'hepsi': true});
+      expect(plan.confirm, contains('2 şeyin hepsini'));
+      expect(await planner.facts(), isEmpty);
+    });
+
+    test('bozuk dosya sohbeti durdurmaz, üzerine yazılmaz', () async {
+      final store = FakeStore()..files['hafiza'] = '[{';
+      planner = TaskPlanner(
+        phone,
+        notes: Notes(FakeStore()),
+        lists: Lists(FakeStore()),
+        memory: Notes.memory(store),
+      );
+      expect(await planner.facts(), isEmpty);
+      await expectLater(run('hafizayi_oku', {}), failsWith('bozulmuş'));
+      await expectLater(
+        run('hafizaya_al', {'bilgi': 'x'}),
+        failsWith('bozulmuş'),
+      );
+      expect(store.files['hafiza'], '[{');
+    });
   });
 
   test('her tanıtılan iş tanınıyor', () {

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yako/ai/chat_provider.dart';
 import 'package:yako/backup/backup.dart';
 import 'package:yako/lists/lists.dart';
+import 'package:yako/memory/memory_section.dart';
 import 'package:yako/notes/notes.dart';
 import 'package:yako/settings/key_store.dart';
 import 'package:yako/talk/talk_controller.dart';
@@ -82,6 +83,7 @@ class FakeProvider implements ChatProvider {
   Future<String> Function() answer = () async => 'merhaba';
   final calls = <List<ToolCall>>[];
   final asked = <List<ChatMessage>>[];
+  final systems = <String>[];
 
   @override
   Future<ChatReply> reply({
@@ -90,6 +92,7 @@ class FakeProvider implements ChatProvider {
     List<ToolSpec> tools = const [],
   }) async {
     asked.add(messages);
+    systems.add(system);
     if (calls.isNotEmpty) return ChatReply('', calls: calls.removeAt(0));
     return ChatReply(await answer());
   }
@@ -149,11 +152,19 @@ void main() {
     files = FakeFiles();
     final notes = Notes(FakeStore());
     final lists = Lists(FakeStore());
-    backup = Backup(phone: phone, notes: notes, lists: lists, files: files);
+    final memory = Notes.memory(FakeStore());
+    backup = Backup(
+      phone: phone,
+      notes: notes,
+      lists: lists,
+      memory: memory,
+      files: files,
+    );
     planner = TaskPlanner(
       phone,
       notes: notes,
       lists: lists,
+      memory: memory,
       now: () => DateTime(2026, 12, 31, 21, 30),
     );
     talk = TalkController(
@@ -620,6 +631,56 @@ void main() {
       await tester.pumpAndSettle();
       expect(phone.done.single, startsWith('wa 905350000000 geç'));
       await talk.stop();
+    });
+  });
+
+  group('hafıza', () {
+    test('sohbette bilinir, unutulunca geçmişten de silinir', () async {
+      provider.calls.addAll([
+        [
+          const ToolCall('hafizaya_al', {'bilgi': 'Kızımın adı Elif'}),
+        ],
+        [
+          const ToolCall('hafizadan_sil', {'hangi': 'Kızımın adı Elif'}),
+        ],
+      ]);
+      voice.script.addAll(['kızım Elif, unutma', 'bunu unut', 'kızım kim']);
+      unawaited(talk.start());
+      await pumpEventQueue(times: 200);
+      expect(provider.systems[0], isNot(contains('Elif')));
+      expect(provider.systems[1], contains('- Kızımın adı Elif'));
+      expect(provider.systems[2], isNot(contains('Elif')));
+      expect(provider.asked[2].map(textOf), ['kızım kim']);
+    });
+
+    test('kilitliyken yapay zekaya gönderilmez', () async {
+      await planner.memory.add(DateTime(2026), 'Kızımın adı Elif');
+      phone.isLocked = true;
+      voice.script.add('selam');
+      unawaited(talk.start());
+      await pumpEventQueue();
+      expect(provider.systems.single, isNot(contains('Elif')));
+    });
+
+    testWidgets('ayarlarda listelenir, onayla silinir', (tester) async {
+      await planner.memory.add(DateTime(2026), 'Kızımın adı Elif');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: MemorySection(memory: planner.memory)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Unut'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Vazgeç'));
+      await tester.pumpAndSettle();
+      expect(await planner.facts(), hasLength(1));
+      await tester.tap(find.byTooltip('Unut'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unut'));
+      await tester.pumpAndSettle();
+      expect(find.text('Henüz bir şey yok.'), findsOneWidget);
+      expect(await planner.facts(), isEmpty);
     });
   });
 

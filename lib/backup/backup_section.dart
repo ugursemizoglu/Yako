@@ -38,8 +38,8 @@ class _BackupSectionState extends State<BackupSection> {
         Text('Yedek', style: text.titleLarge),
         const SizedBox(height: 8),
         const Text(
-          'Hatırlatmaların, notların ve listelerin seçtiğin yere bir dosya olarak kaydedilir. Dosya '
-          'şifresizdir, açan okuyabilir. Gemini anahtarın yedeğe girmez. Geri '
+          'Hatırlatmaların, notların, listelerin ve Yako\'nun hafızası seçtiğin '
+          'yere bir dosya olarak kaydedilir. Dosya şifresizdir, açan okuyabilir. Gemini anahtarın yedeğe girmez. Geri '
           'yüklerken telefondakiler silinmez.',
         ),
         const SizedBox(height: 16),

@@ -28,15 +28,17 @@ class _YakoAppState extends State<YakoApp> {
   final PhoneActions _phone = AndroidPhone();
   final _notes = Notes(AndroidStore());
   final _lists = Lists(AndroidStore());
+  final _memory = Notes.memory(AndroidStore());
   late final _backup = Backup(
     phone: _phone,
     notes: _notes,
     lists: _lists,
+    memory: _memory,
     files: AndroidFiles(),
   );
   late final _controller = TalkController(
     voice: AndroidVoice(),
-    planner: TaskPlanner(_phone, notes: _notes, lists: _lists),
+    planner: TaskPlanner(_phone, notes: _notes, lists: _lists, memory: _memory),
     openProvider: () async {
       final key = await _keyStore.read();
       return key == null ? null : GeminiProvider(apiKey: key);

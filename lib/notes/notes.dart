@@ -14,7 +14,14 @@ class Note {
 class Notes {
   Notes(Store store) : _file = JsonFile(store, 'notlar', 'Not');
 
+  /// Yako'nun kullanıcı hakkında aklında tuttukları; her sohbette kullanılır.
+  Notes.memory(Store store) : _file = JsonFile(store, 'hafiza', 'Hafıza');
+
   final JsonFile _file;
+
+  /// Uygulama açıldığından beri kaç kez bir şey silindi? Sohbet, silineni kendi
+  /// geçmişinden de atmak için bakar.
+  int removals = 0;
 
   /// Eskiden yeniye.
   Future<List<Note>> all() async => (await _file.read(
@@ -40,10 +47,18 @@ class Notes {
     for (final n in await all()) n.id == id ? Note(id, n.at, text) : n,
   ]);
 
-  Future<void> remove(int id) async => _save([
-    for (final n in await all())
-      if (n.id != id) n,
-  ]);
+  Future<void> remove(int id) async {
+    await _save([
+      for (final n in await all())
+        if (n.id != id) n,
+    ]);
+    removals++;
+  }
+
+  Future<void> clear() async {
+    await _save(const []);
+    removals++;
+  }
 
   Future<void> _save(List<Note> notes) => _file.write([
     for (final n in notes)
