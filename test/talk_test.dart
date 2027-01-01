@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yako/ai/chat_provider.dart';
 import 'package:yako/backup/backup.dart';
+import 'package:yako/library/library.dart';
 import 'package:yako/lists/lists.dart';
 import 'package:yako/memory/memory_section.dart';
 import 'package:yako/notes/notes.dart';
@@ -17,6 +18,7 @@ import 'package:yako/wake/wake.dart';
 import 'package:yako/wake/wake_section.dart';
 
 import 'fake_files.dart';
+import 'fake_folder.dart';
 import 'fake_phone.dart';
 import 'fake_store.dart';
 
@@ -207,6 +209,7 @@ void main() {
           keyStore: FakeKeyStore(),
           wake: wake,
           backup: backup,
+          library: Library(FakeFolder(), FakeStore()),
         ),
       ),
     );
@@ -635,6 +638,7 @@ void main() {
             keyStore: FakeKeyStore(),
             wake: FakeWake(),
             backup: backup,
+            library: Library(FakeFolder(), FakeStore()),
           ),
         ),
       );
@@ -881,13 +885,15 @@ void main() {
     provider.answer = () async => 'çok uzun bir cevap ' * 30;
     voice.script.add('selam');
     final keys = FakeKeyStore();
+    final wake = FakeWake();
     await tester.pumpWidget(
       MaterialApp(
         home: TalkScreen(
           controller: talk,
           keyStore: keys,
-          wake: FakeWake(),
+          wake: wake,
           backup: backup,
+          library: Library(FakeFolder(), FakeStore()),
         ),
       ),
     );
@@ -938,6 +944,25 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
+    expect(talk.phase, TalkPhase.listening);
+
+    // Kütüphane açıkken dinlemez; arkadan dönünce de başlamaz.
+    await tester.tap(find.text('Kütüphane'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('kullanma hakkın'), findsOneWidget);
+    files.onPick!();
+    await tester.pumpAndSettle();
+    expect(talk.phase, TalkPhase.idle);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(talk.phase, TalkPhase.listening);
+
+    // "Hey Yako" denirse Kütüphane kapanır, sohbet başlar.
+    await tester.tap(find.text('Kütüphane'));
+    await tester.pumpAndSettle();
+    wake.onWoken!();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('kullanma hakkın'), findsNothing);
     expect(talk.phase, TalkPhase.listening);
 
     // Arka plana geçince mikrofon bırakılır, dönünce yeniden dinlenir.

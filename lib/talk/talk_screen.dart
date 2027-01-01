@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../backup/backup.dart';
 import '../character/yako_mood.dart';
 import '../character/yako_view.dart';
+import '../library/library.dart';
+import '../library/library_screen.dart';
 import '../settings/key_store.dart';
 import '../settings/settings_screen.dart';
 import '../wake/wake.dart';
@@ -17,12 +19,14 @@ class TalkScreen extends StatefulWidget {
     required this.keyStore,
     required this.wake,
     required this.backup,
+    required this.library,
   });
 
   final TalkController controller;
   final KeyStore keyStore;
   final Wake wake;
   final Backup backup;
+  final Library library;
 
   @override
   State<TalkScreen> createState() => _TalkScreenState();
@@ -37,12 +41,15 @@ class _TalkScreenState extends State<TalkScreen> {
   bool _resting = false;
   bool _wakeReady = false;
 
+  /// Kütüphane açıkken sohbet kendiliğinden başlamasın.
+  bool _inLibrary = false;
+
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onShow: _onShow, onHide: controller.stop);
     controller.addListener(_passMicrophone);
-    widget.wake.onWoken = controller.start;
+    widget.wake.onWoken = _onWoken;
     WidgetsBinding.instance.addPostFrameCallback((_) => controller.start());
   }
 
@@ -63,7 +70,23 @@ class _TalkScreenState extends State<TalkScreen> {
     if (mounted && resting == _resting) setState(() => _wakeReady = ready);
   }
 
+  /// Çağrılınca Kütüphane kapanır, sohbet başlar.
+  void _onWoken() {
+    if (_inLibrary) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } else if (_visible) {
+      controller.start();
+    }
+  }
+
+  /// Uygulama arkadan geliyorsa sohbeti [_onShow] başlatır.
+  bool get _visible => switch (WidgetsBinding.instance.lifecycleState) {
+    null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+    _ => false,
+  };
+
   void _onShow() {
+    if (_inLibrary) return;
     // Yedek için açılan dosya ekranından ayarlara dönüldü.
     if (widget.backup.picking) {
       widget.backup.picking = false;
@@ -72,8 +95,29 @@ class _TalkScreenState extends State<TalkScreen> {
     controller.start();
   }
 
+  /// Hafıza ve dosyalar "Hey Yako" ile kilidin üstünde açılan ekrandan
+  /// görülmesin.
+  Future<bool> _unlocked() async {
+    final phone = controller.planner.phone;
+    return !await phone.locked() || await phone.unlock();
+  }
+
+  Future<void> _openLibrary() async {
+    if (_inLibrary || !await _unlocked() || !mounted) return;
+    _inLibrary = true;
+    unawaited(controller.stop());
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LibraryScreen(library: widget.library),
+      ),
+    );
+    _inLibrary = false;
+    if (mounted && _visible) await controller.start();
+  }
+
   /// Ayarlardayken dinlemez; dönünce (belki yeni anahtarla) devam eder.
   Future<void> _openSettings() async {
+    if (!await _unlocked() || !mounted) return;
     unawaited(controller.stop());
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -107,6 +151,11 @@ class _TalkScreenState extends State<TalkScreen> {
       appBar: AppBar(
         title: const Text('Yako'),
         actions: [
+          TextButton.icon(
+            onPressed: _openLibrary,
+            icon: const Icon(Icons.local_library_outlined),
+            label: const Text('Kütüphane'),
+          ),
           IconButton(
             tooltip: 'Ayarlar',
             icon: const Icon(Icons.settings),

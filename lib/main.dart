@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'ai/gemini_provider.dart';
 import 'backup/backup.dart';
 import 'backup/files.dart';
+import 'library/files.dart';
+import 'library/library.dart';
 import 'lists/lists.dart';
 import 'notes/notes.dart';
 import 'notes/store.dart';
@@ -29,6 +31,7 @@ class _YakoAppState extends State<YakoApp> {
   final _notes = Notes(AndroidStore());
   final _lists = Lists(AndroidStore());
   final _memory = Notes.memory(AndroidStore());
+  final _library = Library(AndroidLibraryFiles(), AndroidStore());
   late final _backup = Backup(
     phone: _phone,
     notes: _notes,
@@ -70,6 +73,7 @@ class _YakoAppState extends State<YakoApp> {
         keyStore: _keyStore,
         wake: AndroidWake(),
         backup: _backup,
+        library: _library,
       ),
     );
   }

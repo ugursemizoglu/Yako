@@ -13,6 +13,7 @@ class MainActivity : FlutterActivity() {
     private var phone: PhoneBridge? = null
     private var files: FileBridge? = null
     private var store: StoreBridge? = null
+    private var library: LibraryBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         showOverLock(called(intent))
@@ -22,8 +23,8 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         showOverLock(called(intent))
-        // Ekrandayken uyuyorsa uyanır; arkadan geliyorsa sohbet zaten başlar.
-        if (called(intent) && WakeService.appVisible) WakeService.onWoken?.invoke()
+        // Ekrandayken uyuyorsa uyanır, Kütüphane açıksa sohbete döner.
+        if (called(intent)) WakeService.onWoken?.invoke()
     }
 
     /** "Hey Yako", bildirimdeki "Konuş" veya yan tuş (asistan) ile mi çağrıldı? */
@@ -39,6 +40,7 @@ class MainActivity : FlutterActivity() {
         phone = PhoneBridge(this, messenger)
         files = FileBridge(this, messenger)
         store = StoreBridge(this, messenger)
+        library = LibraryBridge(this, messenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -52,6 +54,8 @@ class MainActivity : FlutterActivity() {
         files = null
         store?.dispose()
         store = null
+        library?.dispose()
+        library = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -60,6 +64,7 @@ class MainActivity : FlutterActivity() {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         files?.onActivityResult(requestCode, resultCode, data)
+        library?.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onRequestPermissionsResult(
