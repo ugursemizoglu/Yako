@@ -43,6 +43,7 @@ her dediğini de onaylamaz. 😏
 | 🛒 **Alışveriş ve iş listesi** | "Süt ve ekmek alınacak" de, yazsın; "sütü aldım" de, listeden düşsün. |
 | 🧠 **"Kafam karışık"** | Aklındakileri dağınık da olsa anlat, "bu kadar" de. Yako not, iş, alışveriş ve hatırlatma olarak ayırır, okur, onaylarsan kaydeder. "Dişçi salı günü" diye düzeltebilirsin. |
 | 💙 **Hafıza** | "Bunu unutma, kızımın adı Elif" de; sonraki sohbetlerde de bilsin. "Hakkımda ne biliyorsun?" deyince sayar, "bunu unut" deyince siler. Ayarlardan da görüp silebilirsin. |
+| 🎧 **Dil modu** *(yapılıyor)* | Kendi altyazı ve ses dosyalarınla dinleme ve gölgeleme çalışması. Önce İngilizce, Rusça ve Almanca. Henüz kullanıma hazır değil. |
 | 📅 **Takvim** | Etkinliği doldurur, sen kaydedersin. |
 | 📱 **Uygulama aç, "kapat" de** | Uygulamayı açar; "kapat" deyince medyayı durdurup ana ekrana döner. Küçük pencerede oynayan video durur ama pencere ekranda kalabilir. |
 
@@ -78,6 +79,8 @@ Hepsi kodla çizilir, resim dosyası kullanılmaz: [`yako_painter.dart`](lib/cha
 "Bursa'ya yol tarifi aç."        →  "Ücretli yoldan mı, ücretsizden mi?"
 "Annemi ara."                    →  "Anne aranacak. Onaylıyor musun?"
 "YouTube'u aç."
+"Kafam karışık."                  →  anlat, "bu kadar" de, Yako ayırsın
+"Kahveyi şekersiz içerim, bunu unutma."
 "Kapat."
 ```
 
@@ -114,8 +117,13 @@ Hepsi kodla çizilir, resim dosyası kullanılmaz: [`yako_painter.dart`](lib/cha
   geliştirmek için kullanabilir; çok özel bilgileri söyleme.
 - **Notların ve listelerin** telefonunda durur. Ama eklerken ve okurken söylenenler, sohbetin parçası
   olduğu için Gemini'ye de gider; şifre gibi şeyleri not aldırma.
-- **Hafıza** telefonunda durur, ama Yako seni tanısın diye sohbet ederken Gemini'ye de gönderilir.
-  Telefon kilitliyken gönderilmez. Unutturduğun bilgi telefondan silinir.
+- **Hafızadaki bilgilerin hepsi her istekte Gemini'ye gider.** Telefonunda saklanırlar, ama Yako
+  seni tanısın diye söylediğin her sözle birlikte gönderilirler. Yalnızca telefon kilitliyken
+  gönderilmezler. Gizli kalması gerekeni hafızaya aldırma. Unutturduğun bilgi telefondan silinir;
+  daha önce gönderilmiş olanı geri alamayız.
+- **Yedek dosyası şifresizdir.** Hatırlatmaların, notların, listelerin ve hafızan içinde düz yazı
+  olarak durur; dosyayı açan herkes okuyabilir. Nereye kaydettiğine dikkat et. Gemini anahtarın
+  yedeğe girmez.
 - **Arama ve mesaj** her zaman senin onayını bekler.
 
 > [!WARNING]
@@ -164,7 +172,11 @@ Testler için: `flutter test`
 - [x] Yinelenen hatırlatma
 - [x] "Kafam karışık": dağınık anlatılanı toparlama
 - [x] Hafıza: hatırlasın, "bunu unut" deyince silsin
-- [ ] Sabah özeti
+- [ ] Dil modu: dinleme ve gölgeleme *(yapılıyor)*
+- [ ] Dil modu: kalıplar ve yeni cümleler
+- [ ] Dil modu: yabancı dilde sohbet
+- [ ] "Hey Yako" için pil ölçümü
+- [ ] Sabah ve akşam özeti
 - [ ] DeepSeek ve yerel Ollama desteği
 - [ ] iOS
 
