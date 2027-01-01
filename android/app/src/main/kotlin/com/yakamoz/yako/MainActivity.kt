@@ -11,6 +11,7 @@ class MainActivity : FlutterActivity() {
     private var voice: VoiceBridge? = null
     private var wake: WakeBridge? = null
     private var phone: PhoneBridge? = null
+    private var files: FileBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         showOverLock(called(intent))
@@ -35,6 +36,7 @@ class MainActivity : FlutterActivity() {
         voice = VoiceBridge(this, messenger)
         wake = WakeBridge(this, messenger)
         phone = PhoneBridge(this, messenger)
+        files = FileBridge(this, messenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -44,7 +46,16 @@ class MainActivity : FlutterActivity() {
         wake = null
         phone?.dispose()
         phone = null
+        files?.dispose()
+        files = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        files?.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onRequestPermissionsResult(

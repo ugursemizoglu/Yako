@@ -149,6 +149,7 @@ Testler için: `flutter test`
 - [x] Yan tuşla ve bildirimden açılma
 - [x] Telefon işlerinin tamamlanması
 - [x] Sesli ve tekrarlayan hatırlatma
+- [x] Yedek alma ve geri yükleme
 - [ ] Notlar, alışveriş ve iş listesi
 - [ ] Hafıza: hatırlasın, "bunu unut" deyince silsin
 - [ ] Sabah özeti

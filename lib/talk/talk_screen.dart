@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../backup/backup.dart';
 import '../character/yako_mood.dart';
 import '../character/yako_view.dart';
 import '../settings/key_store.dart';
@@ -15,11 +16,13 @@ class TalkScreen extends StatefulWidget {
     required this.controller,
     required this.keyStore,
     required this.wake,
+    required this.backup,
   });
 
   final TalkController controller;
   final KeyStore keyStore;
   final Wake wake;
+  final Backup backup;
 
   @override
   State<TalkScreen> createState() => _TalkScreenState();
@@ -37,10 +40,7 @@ class _TalkScreenState extends State<TalkScreen> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(
-      onShow: controller.start,
-      onHide: controller.stop,
-    );
+    _lifecycle = AppLifecycleListener(onShow: _onShow, onHide: controller.stop);
     controller.addListener(_passMicrophone);
     widget.wake.onWoken = controller.start;
     WidgetsBinding.instance.addPostFrameCallback((_) => controller.start());
@@ -63,15 +63,28 @@ class _TalkScreenState extends State<TalkScreen> {
     if (mounted && resting == _resting) setState(() => _wakeReady = ready);
   }
 
+  void _onShow() {
+    // Yedek için açılan dosya ekranından ayarlara dönüldü.
+    if (widget.backup.picking) {
+      widget.backup.picking = false;
+      return;
+    }
+    controller.start();
+  }
+
   /// Ayarlardayken dinlemez; dönünce (belki yeni anahtarla) devam eder.
   Future<void> _openSettings() async {
     unawaited(controller.stop());
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            SettingsScreen(keyStore: widget.keyStore, wake: widget.wake),
+        builder: (_) => SettingsScreen(
+          keyStore: widget.keyStore,
+          wake: widget.wake,
+          backup: widget.backup,
+        ),
       ),
     );
+    widget.backup.picking = false;
     if (mounted) await controller.start();
   }
 

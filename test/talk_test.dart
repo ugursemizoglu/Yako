@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yako/ai/chat_provider.dart';
+import 'package:yako/backup/backup.dart';
 import 'package:yako/settings/key_store.dart';
 import 'package:yako/talk/talk_controller.dart';
 import 'package:yako/talk/talk_screen.dart';
@@ -12,6 +13,7 @@ import 'package:yako/voice/voice.dart';
 import 'package:yako/wake/wake.dart';
 import 'package:yako/wake/wake_section.dart';
 
+import 'fake_files.dart';
 import 'fake_phone.dart';
 
 String textOf(ChatMessage m) => switch (m) {
@@ -134,11 +136,15 @@ void main() {
   late TalkController talk;
   late FakePhone phone;
   late TaskPlanner planner;
+  late FakeFiles files;
+  late Backup backup;
 
   setUp(() {
     voice = FakeVoice();
     provider = FakeProvider();
     phone = FakePhone();
+    files = FakeFiles();
+    backup = Backup(phone: phone, files: files);
     planner = TaskPlanner(phone, now: () => DateTime(2026, 12, 31, 21, 30));
     talk = TalkController(
       voice: voice,
@@ -179,6 +185,7 @@ void main() {
           controller: talk,
           keyStore: FakeKeyStore(),
           wake: wake,
+          backup: backup,
         ),
       ),
     );
@@ -592,6 +599,7 @@ void main() {
             controller: talk,
             keyStore: FakeKeyStore(),
             wake: FakeWake(),
+            backup: backup,
           ),
         ),
       );
@@ -621,7 +629,12 @@ void main() {
     final keys = FakeKeyStore();
     await tester.pumpWidget(
       MaterialApp(
-        home: TalkScreen(controller: talk, keyStore: keys, wake: FakeWake()),
+        home: TalkScreen(
+          controller: talk,
+          keyStore: keys,
+          wake: FakeWake(),
+          backup: backup,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -638,6 +651,36 @@ void main() {
     expect(keys.key, 'deneme-anahtar');
     expect(find.text('Kayıtlı bir anahtar var.'), findsOneWidget);
     expect(find.text('deneme-anahtar'), findsNothing);
+
+    // Dosya ekranından dönünce ayarlardayken dinlemeye başlamaz.
+    files.onPick = () {
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+    };
+    final save = find.text('Yedek al');
+    await tester.scrollUntilVisible(
+      save,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(files.saved, contains('yako'));
+    expect(files.saved, isNot(contains('deneme-anahtar')));
+    expect(talk.phase, TalkPhase.idle);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
