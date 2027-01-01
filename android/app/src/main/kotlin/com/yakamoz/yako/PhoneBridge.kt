@@ -124,6 +124,8 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 activity.packageManager.getLaunchIntentForPackage(call.arguments as String)
                     ?: throw ActivityNotFoundException(),
             )
+            // Samsung Notes notlarını okutmaz, yalnızca paylaşılan yazıyı alır.
+            "shareNote" -> shareNote(call.arguments as String)
             "remind" -> Reminders.add(activity, call.long("at"), call.argument("text")!!)
             "reminders" -> return Reminders.all(activity).map { it.toMap() }
             "snooze" -> Reminders.snooze(activity, call.arguments as Int)
@@ -154,6 +156,16 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
             }
         }
         start(Intent(Intent.ACTION_DIAL, number).setPackage(telecom.defaultDialerPackage))
+    }
+
+    private fun shareNote(text: String) {
+        val share = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, text).setPackage("com.samsung.android.app.notes")
+        // İki ekranı var: yeni not ve var olan notu seçme (MemoPicker). Sormadan yeni not.
+        activity.packageManager.queryIntentActivities(share, 0)
+            .map { it.activityInfo }.firstOrNull { "Picker" !in it.name }
+            ?.let { share.setClassName(it.packageName, it.name) }
+        start(share)
     }
 
     /** Outlook gibi uygulamalar da takvim açabildiği için "hangisiyle" penceresi çıkmasın. */

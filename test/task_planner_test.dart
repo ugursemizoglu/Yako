@@ -1,10 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yako/ai/chat_provider.dart';
+import 'package:yako/notes/notes.dart';
 import 'package:yako/tasks/phone.dart';
 import 'package:yako/tasks/task_planner.dart';
 import 'package:yako/tasks/turkish.dart';
 
 import 'fake_phone.dart';
+import 'fake_store.dart';
 
 void main() {
   test('yerel komut yalnızca sözün tamamıysa tanınır', () {
@@ -34,7 +36,11 @@ void main() {
 
   setUp(() {
     phone = FakePhone();
-    planner = TaskPlanner(phone, now: () => DateTime(2026, 12, 31, 21, 30));
+    planner = TaskPlanner(
+      phone,
+      notes: Notes(FakeStore()),
+      now: () => DateTime(2026, 12, 31, 21, 30),
+    );
   });
 
   Future<TaskPlan> run(String name, Map<String, dynamic> args) async {
@@ -210,6 +216,92 @@ void main() {
     }
     expect(parseConsent('hava nasıl'), isNull);
     expect(parseConsent(''), isNull);
+  });
+
+  group('notlar', () {
+    Future<List<String>> texts() async => [
+      for (final n in await planner.notes.all()) n.text,
+    ];
+
+    setUp(() async {
+      final notes = planner.notes;
+      await notes.add(DateTime(2026, 12, 29, 8), 'Anahtarı çekmeceye koydum');
+      await notes.add(DateTime(2026, 12, 30, 20, 15), 'Süt bitti');
+      await notes.add(DateTime(2026, 12, 31, 9), 'Arabanın lastiği inik');
+    });
+
+    test('not alınır, kilitliyken de', () async {
+      const call = ToolCall('not_al', {'metin': 'Kapı şifresi değişti'});
+      expect(planner.needsUnlock(call), isFalse);
+      expect(planner.needsUnlock(const ToolCall('notlari_oku', {})), isTrue);
+      final plan = await run(call.name, call.args);
+      expect(plan.after, 'Not aldım: Kapı şifresi değişti');
+      expect((await texts()).last, 'Kapı şifresi değişti');
+    });
+
+    for (final (args, said) in [
+      ({'adet': 1}, 'bugün 09:00: Arabanın lastiği inik.'),
+      (
+        {'arama': 'anahtar'},
+        '29 Aralık Salı 08:00: Anahtarı çekmeceye koydum.',
+      ),
+      (
+        {'adet': 2},
+        '3 not var, son 2 tanesi: bugün 09:00: Arabanın lastiği inik. '
+            'dün 20:15: Süt bitti.',
+      ),
+    ]) {
+      test('okur: $args', () async {
+        expect((await run('notlari_oku', args)).after, said);
+      });
+    }
+
+    test('bulunmayan not uydurulmaz', () {
+      expect(run('notlari_oku', {'arama': 'pasaport'}), failsWith('bulamadım'));
+    });
+
+    test('ekler', () async {
+      final plan = await run('not_duzelt', {
+        'hangi': 'süt',
+        'metin': 'ekmek de',
+        'islem': 'ekle',
+      });
+      expect(plan.confirm, isNull);
+      expect((await texts())[1], 'Süt bitti. ekmek de');
+    });
+
+    test('değiştirme ve silme onay ister', () async {
+      for (final (name, args) in [
+        ('not_duzelt', {'metin': 'Lastik tamam', 'islem': 'degistir'}),
+        ('not_sil', <String, dynamic>{}),
+      ]) {
+        final plan = await planner.plan(ToolCall(name, args));
+        expect(plan.confirm, contains('Arabanın lastiği inik'));
+        expect(await texts(), contains('Arabanın lastiği inik'));
+      }
+      await run('not_sil', {'hangi': 'süt'});
+      expect(await texts(), hasLength(2));
+      expect(await texts(), isNot(contains('Süt bitti')));
+    });
+
+    test('hangi not belirsizse sorar', () async {
+      await planner.notes.add(DateTime(2026, 12, 31, 10), 'Süt alındı');
+      expect(run('not_sil', {'hangi': 'süt'}), failsWith('Hangisi'));
+    });
+
+    test('Samsung Notes', () async {
+      await run('not_paylas', {'hangi': 'süt'});
+      expect(phone.done, ['paylaş Süt bitti']);
+    });
+
+    test('bozuk dosyanın üzerine yazılmaz', () async {
+      final store = FakeStore()..files['notlar'] = '[{"id":1,';
+      await expectLater(
+        Notes(store).add(DateTime(2027), 'yeni'),
+        throwsA(isA<TaskException>()),
+      );
+      expect(store.files['notlar'], '[{"id":1,');
+    });
   });
 
   test('her tanıtılan iş tanınıyor', () {

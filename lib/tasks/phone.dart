@@ -59,6 +59,9 @@ abstract interface class PhoneActions {
   Future<void> navigate(String place, String mode, {bool avoidTolls = false});
   Future<void> open(String package);
 
+  /// Yazıyı Samsung Notes'ta yeni not olarak açar.
+  Future<void> shareNote(String text);
+
   /// Çalan medyayı durdurur ve ana ekrana döner.
   Future<void> close();
   Future<void> remind(DateTime at, String text);
@@ -151,6 +154,8 @@ class AndroidPhone implements PhoneActions {
       });
   @override
   Future<void> open(String package) => _call<void>('open', package);
+  @override
+  Future<void> shareNote(String text) => _call<void>('shareNote', text);
   @override
   Future<void> close() => _call<void>('close');
   @override

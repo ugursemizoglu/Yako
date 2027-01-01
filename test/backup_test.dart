@@ -1,21 +1,25 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yako/backup/backup.dart';
+import 'package:yako/notes/notes.dart';
 import 'package:yako/tasks/phone.dart';
 
 import 'fake_files.dart';
 import 'fake_phone.dart';
+import 'fake_store.dart';
 
 void main() {
   late FakePhone phone;
   late FakeFiles files;
   late Backup backup;
+  late Notes notes;
   var now = DateTime(2027, 1, 1, 12);
 
   setUp(() {
     now = DateTime(2027, 1, 1, 12);
     phone = FakePhone();
     files = FakeFiles();
-    backup = Backup(phone: phone, files: files, now: () => now);
+    notes = Notes(FakeStore());
+    backup = Backup(phone: phone, notes: notes, files: files, now: () => now);
   });
 
   test('yedek alınır ve başka telefona yüklenir', () async {
@@ -23,7 +27,7 @@ void main() {
       Reminder(4, DateTime(2027, 1, 1, 18), 'Çay "demle"\nve iç'),
       Reminder(5, DateTime(2027, 1, 3, 9), 'İlaç'),
     ];
-    expect(await backup.save(), 'Yedek kaydedildi: 2 hatırlatma.');
+    expect(await backup.save(), 'Yedek kaydedildi: 2 hatırlatma, 0 not.');
     expect(files.name, 'yako-yedek-2027-01-01.json');
 
     phone.waiting = [];
@@ -31,7 +35,7 @@ void main() {
     expect(
       await backup.restore(),
       '1 hatırlatma geri yüklendi. Zamanı geçtiği için eklenmeyen: '
-      'Çay "demle"\nve iç (1 Ocak Cuma 18:00).',
+      'Çay "demle"\nve iç (dün 18:00).',
     );
     expect(phone.done, ['hatırlat 2027-01-03 09:00:00.000 İlaç']);
   });
@@ -39,8 +43,28 @@ void main() {
   test('aynı yedek ikinci kez yüklenince çoğalmaz', () async {
     phone.waiting = [Reminder(4, DateTime(2027, 1, 1, 18), 'su')];
     await backup.save();
-    expect(await backup.restore(), contains('yeni bir hatırlatma yok'));
+    expect(await backup.restore(), contains('yeni bir şey yok'));
     expect(phone.done, isEmpty);
+  });
+
+  test('notlar yedeğe girer, çoğalmadan geri gelir', () async {
+    await notes.add(DateTime(2026, 12, 30, 9, 15, 3, 7), 'Anahtar çekmecede');
+    await notes.add(now, 'Süt bitti');
+    await backup.save();
+    await notes.remove(1);
+    expect(await backup.restore(), '1 not geri yüklendi.');
+    expect((await notes.all()).map((n) => n.text), [
+      'Anahtar çekmecede',
+      'Süt bitti',
+    ]);
+    expect(await backup.restore(), contains('yeni bir şey yok'));
+  });
+
+  test('notlardan önceki yedek de açılır', () async {
+    files.saved =
+        '{"uygulama":"yako","surum":1,"hatirlatmalar":'
+        '[{"zaman":"2030-01-01T00:00:00Z","metin":"a"}]}';
+    expect(await backup.restore(), '1 hatırlatma geri yüklendi.');
   });
 
   test('vazgeçilirse bir şey denmez', () async {

@@ -62,6 +62,8 @@ class FakePhone implements PhoneActions {
   @override
   Future<void> open(String package) => _do('aç $package');
   @override
+  Future<void> shareNote(String text) => _do('paylaş $text');
+  @override
   Future<void> close() => _do('kapat');
   @override
   Future<void> remind(DateTime at, String text) => _do('hatırlat $at $text');

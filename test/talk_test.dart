@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yako/ai/chat_provider.dart';
 import 'package:yako/backup/backup.dart';
+import 'package:yako/notes/notes.dart';
 import 'package:yako/settings/key_store.dart';
 import 'package:yako/talk/talk_controller.dart';
 import 'package:yako/talk/talk_screen.dart';
@@ -15,6 +16,7 @@ import 'package:yako/wake/wake_section.dart';
 
 import 'fake_files.dart';
 import 'fake_phone.dart';
+import 'fake_store.dart';
 
 String textOf(ChatMessage m) => switch (m) {
   UserSaid(:final text) || YakoSaid(:final text) => text,
@@ -144,8 +146,13 @@ void main() {
     provider = FakeProvider();
     phone = FakePhone();
     files = FakeFiles();
-    backup = Backup(phone: phone, files: files);
-    planner = TaskPlanner(phone, now: () => DateTime(2026, 12, 31, 21, 30));
+    final notes = Notes(FakeStore());
+    backup = Backup(phone: phone, notes: notes, files: files);
+    planner = TaskPlanner(
+      phone,
+      notes: notes,
+      now: () => DateTime(2026, 12, 31, 21, 30),
+    );
     talk = TalkController(
       voice: voice,
       openProvider: () async => provider,

@@ -16,7 +16,7 @@ String clock(DateTime t) =>
 String describeDate(DateTime t) =>
     '${t.day} ${_months[t.month - 1]} ${weekdays[t.weekday - 1]}';
 
-/// "bugün 18:30", "yarın 09:00", "5 Ocak Salı 09:00"
+/// "dün 20:15", "bugün 18:30", "yarın 09:00", "5 Ocak Salı 09:00"
 String describeTime(DateTime t, DateTime now) {
   // Yaz saati geçişinden etkilenmemek için günler UTC'de sayılır.
   final days = DateTime.utc(
@@ -25,6 +25,7 @@ String describeTime(DateTime t, DateTime now) {
     t.day,
   ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
   final day = switch (days) {
+    -1 => 'dün',
     0 => 'bugün',
     1 => 'yarın',
     _ => t.year == now.year ? describeDate(t) : '${describeDate(t)} ${t.year}',

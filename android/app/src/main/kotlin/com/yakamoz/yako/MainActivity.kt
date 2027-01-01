@@ -12,6 +12,7 @@ class MainActivity : FlutterActivity() {
     private var wake: WakeBridge? = null
     private var phone: PhoneBridge? = null
     private var files: FileBridge? = null
+    private var store: StoreBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         showOverLock(called(intent))
@@ -37,6 +38,7 @@ class MainActivity : FlutterActivity() {
         wake = WakeBridge(this, messenger)
         phone = PhoneBridge(this, messenger)
         files = FileBridge(this, messenger)
+        store = StoreBridge(this, messenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -48,6 +50,8 @@ class MainActivity : FlutterActivity() {
         phone = null
         files?.dispose()
         files = null
+        store?.dispose()
+        store = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

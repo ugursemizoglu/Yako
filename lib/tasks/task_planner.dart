@@ -1,4 +1,5 @@
 import '../ai/chat_provider.dart';
+import '../notes/notes.dart';
 import 'phone.dart';
 import 'turkish.dart';
 
@@ -59,9 +60,13 @@ class TaskChoice {
 
 /// Yapay zekanın istediği işi denetler ve [TaskPlan]'a çevirir.
 class TaskPlanner {
-  TaskPlanner(this.phone, {this.now = DateTime.now});
+  TaskPlanner(this.phone, {required this.notes, this.now = DateTime.now});
+
+  /// Bir kerede sesli okunan en fazla not.
+  static const maxNotesRead = 5;
 
   final PhoneActions phone;
+  final Notes notes;
   final DateTime Function() now;
 
   static const _emergency = {'112', '110', '155', '156', '177'};
@@ -123,6 +128,86 @@ class TaskPlanner {
       },
       'required': ['metin'],
     }),
+    ToolSpec(
+      'not_al',
+      'Kullanıcının söylediğini not olarak saklar. "Not al", "şunu yaz", '
+          '"aklında tut" deyince çağır. Zamanı söylenen işler için '
+          'hatirlatma_kur kullan.',
+      {
+        'type': 'object',
+        'properties': {
+          'metin': {
+            'type': 'string',
+            'description':
+                'Kullanıcının kendi sözleriyle, kısaltmadan; "not al" kısmı '
+                'olmadan',
+          },
+        },
+        'required': ['metin'],
+      },
+    ),
+    ToolSpec(
+      'notlari_oku',
+      'Notları sesli okur veya notlarda arar. "Son notumu oku" veya '
+          '"anahtarı nereye koydum demiştim?" gibi sorularda çağır; notların '
+          'içini sen bilemezsin.',
+      {
+        'type': 'object',
+        'properties': {
+          'arama': {
+            'type': 'string',
+            'description':
+                'Aranan en belirgin bir iki kelime, eksiz (örnek "anahtar"). '
+                'Arama değilse boş bırak',
+          },
+          'adet': {
+            'type': 'integer',
+            'description': 'Sondan kaç not; "son notum" için 1, hepsi için boş',
+          },
+        },
+      },
+    ),
+    ToolSpec('not_duzelt', 'Var olan bir notu değiştirir veya ona ekler.', {
+      'type': 'object',
+      'properties': {
+        'hangi': {
+          'type': 'string',
+          'description': 'Notta geçen kelimeler; son not için boş bırak',
+        },
+        'metin': {
+          'type': 'string',
+          'description': 'Notun yeni hali veya eklenecek söz',
+        },
+        'islem': {
+          'type': 'string',
+          'enum': ['degistir', 'ekle'],
+        },
+      },
+      'required': ['metin', 'islem'],
+    }),
+    ToolSpec('not_sil', 'Bir notu siler.', {
+      'type': 'object',
+      'properties': {
+        'hangi': {
+          'type': 'string',
+          'description': 'Notta geçen kelimeler; son not için boş bırak',
+        },
+      },
+    }),
+    ToolSpec(
+      'not_paylas',
+      'Bir notu Samsung Notes uygulamasında açar; yalnızca kullanıcı Samsung '
+          'Notes\'a göndermeyi isterse çağır.',
+      {
+        'type': 'object',
+        'properties': {
+          'hangi': {
+            'type': 'string',
+            'description': 'Notta geçen kelimeler; son not için boş bırak',
+          },
+        },
+      },
+    ),
     ToolSpec(
       'takvime_ekle',
       'Takvimde yeni etkinlik ekranını doldurup açar; kullanıcı kaydeder.',
@@ -213,7 +298,7 @@ class TaskPlanner {
 
   /// Bunların ve acil aramanın dışındaki işler kilitli telefonda yapılmaz.
   bool needsUnlock(ToolCall call) => switch (call.name) {
-    'hatirlatma_kur' || 'kapat' || 'dinlen' => false,
+    'hatirlatma_kur' || 'not_al' || 'kapat' || 'dinlen' => false,
     'ara' => _emergencyNumber('${call.args['kisi']}') == null,
     _ => true,
   };
@@ -225,6 +310,11 @@ class TaskPlanner {
       'hatirlatma_kur' => _remind(args),
       'hatirlatmalari_oku' => _reminders(),
       'hatirlatma_sil' => _forget(args),
+      'not_al' => _takeNote(args),
+      'notlari_oku' => _readNotes(args),
+      'not_duzelt' => _editNote(args),
+      'not_sil' => _deleteNote(args),
+      'not_paylas' => _shareNote(args),
       'takvime_ekle' => _event(args),
       'ara' => _call(args),
       'mesaj_yaz' => _message(args),
@@ -339,6 +429,111 @@ class TaskPlanner {
       result: 'Hatırlatma silindi: ${found.single.text}',
     );
   }
+
+  Future<TaskPlan> _takeNote(_Args args) async {
+    final text = args.need('metin', 'Ne not alacağımı anlayamadım.');
+    return TaskPlan(
+      run: () => notes.add(now(), text),
+      after: 'Not aldım: $text',
+      result: 'Not alındı: $text',
+    );
+  }
+
+  Future<TaskPlan> _readNotes(_Args args) async {
+    final all = await notes.all();
+    if (all.isEmpty) {
+      return const TaskPlan(after: 'Henüz notun yok.', result: 'Not yok');
+    }
+    final query = args.text('arama');
+    final found = query.isEmpty ? all : similarTexts(query, all, (n) => n.text);
+    if (found.isEmpty) {
+      throw TaskException('Notlarında $query ile ilgili bir şey bulamadım.');
+    }
+    final wanted = (args.integer('adet') ?? maxNotesRead).clamp(
+      1,
+      maxNotesRead,
+    );
+    // En yenisi önce.
+    final read = found.reversed.take(wanted).toList();
+    final lines = [
+      for (final n in read) '${describeTime(n.at, now())}: ${_ended(n.text)}',
+    ].join(' ');
+    final only = found.length == 1 || args.integer('adet') == 1;
+    final count = only
+        ? ''
+        : found.length > read.length
+        ? '${found.length} not var, son ${read.length} tanesi: '
+        : '${found.length} not var. ';
+    return TaskPlan(after: '$count$lines', result: '$count$lines');
+  }
+
+  Future<TaskPlan> _editNote(_Args args) async {
+    final text = args.need('metin', 'Nota ne yazacağımı anlayamadım.');
+    final note = await _findNote(args);
+    if (args.text('islem') == 'ekle') {
+      final longer = '${_ended(note.text)} $text';
+      return TaskPlan(
+        run: () => notes.edit(note.id, longer),
+        after: 'Ekledim. Not şimdi şöyle: $longer',
+        result: 'Nota eklendi: $longer',
+      );
+    }
+    return TaskPlan(
+      confirm:
+          '${_short(note.text)} Bu notun yerine şunu yazayım mı: '
+          '${_ended(text)}',
+      detail: text,
+      run: () => notes.edit(note.id, text),
+      after: 'Notu değiştirdim.',
+      result: 'Not değiştirildi: $text',
+    );
+  }
+
+  Future<TaskPlan> _deleteNote(_Args args) async {
+    final note = await _findNote(args);
+    return TaskPlan(
+      confirm: 'Şu notu sileyim mi: ${_short(note.text)}',
+      detail: describeTime(note.at, now()),
+      run: () => notes.remove(note.id),
+      after: 'Notu sildim.',
+      result: 'Not silindi: ${note.text}',
+    );
+  }
+
+  Future<TaskPlan> _shareNote(_Args args) async {
+    final note = await _findNote(args);
+    return TaskPlan(
+      before: 'Samsung Notes\'u açıyorum, kaydetmeyi unutma.',
+      run: () => phone.shareNote(note.text),
+      result: 'Not Samsung Notes içinde açıldı, kaydetmek kullanıcıda',
+    );
+  }
+
+  /// "hangi" boşsa son not.
+  Future<Note> _findNote(_Args args) async {
+    final all = await notes.all();
+    if (all.isEmpty) throw const TaskException('Henüz notun yok.');
+    final query = args.text('hangi');
+    if (query.isEmpty) return all.last;
+    final found = similarTexts(query, all, (n) => n.text);
+    if (found.isEmpty) throw const TaskException('Böyle bir not bulamadım.');
+    if (found.length > 1) {
+      throw TaskException(
+        'Buna uyan ${found.length} not var: '
+        '${found.reversed.take(3).map((n) => _short(n.text)).join(' ')} '
+        'Hangisi?',
+      );
+    }
+    return found.single;
+  }
+
+  /// Arkasından gelen cümleyle karışmasın.
+  static String _ended(String text) =>
+      RegExp(r'[.!?…]$').hasMatch(text) ? text : '$text.';
+
+  static String _short(String text) => text.length <= 90
+      ? _ended(text)
+      : '${text.substring(0, text.lastIndexOf(' ', 90).clamp(40, 90))}…';
 
   Future<TaskPlan> _event(_Args args) async {
     final title = args.need('baslik', 'Takvime ne ekleyeceğimi anlayamadım.');

@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'ai/gemini_provider.dart';
 import 'backup/backup.dart';
 import 'backup/files.dart';
+import 'notes/notes.dart';
+import 'notes/store.dart';
 import 'settings/key_store.dart';
 import 'talk/talk_controller.dart';
 import 'talk/talk_screen.dart';
@@ -23,10 +25,15 @@ class YakoApp extends StatefulWidget {
 class _YakoAppState extends State<YakoApp> {
   final KeyStore _keyStore = SecureKeyStore();
   final PhoneActions _phone = AndroidPhone();
-  late final _backup = Backup(phone: _phone, files: AndroidFiles());
+  final _notes = Notes(AndroidStore());
+  late final _backup = Backup(
+    phone: _phone,
+    notes: _notes,
+    files: AndroidFiles(),
+  );
   late final _controller = TalkController(
     voice: AndroidVoice(),
-    planner: TaskPlanner(_phone),
+    planner: TaskPlanner(_phone, notes: _notes),
     openProvider: () async {
       final key = await _keyStore.read();
       return key == null ? null : GeminiProvider(apiKey: key);

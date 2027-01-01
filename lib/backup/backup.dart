@@ -2,18 +2,29 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import '../notes/notes.dart';
 import '../tasks/phone.dart';
 import '../tasks/turkish.dart';
 import 'files.dart';
 
+typedef _Item = (DateTime at, String text);
+
+const _broken = TaskException('Bu dosya bir Yako yedeği değil ya da bozuk.');
+
 /// Yako'nun telefonda tuttuklarını tek bir JSON dosyasına yazar ve geri alır.
 /// Gemini anahtarı ve "ogrenme" klasörü yedeğe girmez.
 class Backup {
-  Backup({required this.phone, required this.files, this.now = DateTime.now});
+  Backup({
+    required this.phone,
+    required this.notes,
+    required this.files,
+    this.now = DateTime.now,
+  });
 
   static const _version = 1;
 
   final PhoneActions phone;
+  final Notes notes;
   final UserFiles files;
   final DateTime Function() now;
 
@@ -23,6 +34,7 @@ class Backup {
   /// Kullanıcıya söylenecek sonuç; vazgeçtiyse null.
   Future<String?> save() => _guard(() async {
     final reminders = await phone.reminders();
+    final allNotes = await notes.all();
     final t = now();
     String two(int n) => n.toString().padLeft(2, '0');
     final saved = await _pick(
@@ -36,41 +48,54 @@ class Backup {
             for (final r in reminders)
               {'zaman': r.at.toUtc().toIso8601String(), 'metin': r.text},
           ],
+          'notlar': [
+            for (final n in allNotes)
+              {'zaman': n.at.toUtc().toIso8601String(), 'metin': n.text},
+          ],
         }),
       ),
     );
-    return saved ? 'Yedek kaydedildi: ${reminders.length} hatırlatma.' : null;
+    return saved
+        ? 'Yedek kaydedildi: ${reminders.length} hatırlatma, '
+              '${allNotes.length} not.'
+        : null;
   });
 
   /// Yedektekileri telefondakilere ekler; telefondaki hiçbir şeyi silmez.
   Future<String?> restore() => _guard(() async {
     final text = await _pick(files.open);
     if (text == null) return null;
-    final wanted = _read(text);
+    final json = _read(text);
+    // Hepsi denetlenmeden hiçbir şey eklenmez.
+    final wanted = _items(json['hatirlatmalar']);
+    // Notlardan önceki sürümün yedeğinde bu bölüm yok.
+    final wantedNotes = _items(json['notlar'] ?? const <Object?>[]);
 
-    String key(Reminder r) => '${r.at.millisecondsSinceEpoch} ${r.text}';
-    final known = {for (final r in await phone.reminders()) key(r)};
-    final fresh = <Reminder>[];
-    final late = <Reminder>[];
-    for (final r in wanted) {
-      if (!known.add(key(r))) continue;
-      (r.at.isAfter(now()) ? fresh : late).add(r);
+    final known = {for (final r in await phone.reminders()) (r.at, r.text)};
+    final fresh = <_Item>[];
+    final late = <_Item>[];
+    for (final item in wanted) {
+      if (!known.add(item)) continue;
+      (item.$1.isAfter(now()) ? fresh : late).add(item);
     }
+    final knownNotes = {for (final n in await notes.all()) (n.at, n.text)};
+    final freshNotes = wantedNotes.where(knownNotes.add).toList();
     if (fresh.isNotEmpty && !await phone.allow(Permit.notify)) {
       throw const TaskException(
         'Hatırlatmaları geri yükleyebilmem için bildirim izni gerekiyor.',
       );
     }
-    for (final r in fresh) {
-      await phone.remind(r.at, r.text);
+    if (freshNotes.isNotEmpty) await notes.addAll(freshNotes);
+    for (final (at, text) in fresh) {
+      await phone.remind(at, text);
     }
     return [
-      fresh.isEmpty
-          ? 'Yedekte eklenecek yeni bir hatırlatma yok.'
-          : '${fresh.length} hatırlatma geri yüklendi.',
+      fresh.isEmpty && freshNotes.isEmpty
+          ? 'Yedekte eklenecek yeni bir şey yok.'
+          : '${[if (fresh.isNotEmpty) '${fresh.length} hatırlatma', if (freshNotes.isNotEmpty) '${freshNotes.length} not'].join(' ve ')} geri yüklendi.',
       if (late.isNotEmpty)
         'Zamanı geçtiği için eklenmeyen: '
-            '${late.map((r) => '${r.text} (${describeTime(r.at, now())})').join(', ')}.',
+            '${late.map((i) => '${i.$2} (${describeTime(i.$1, now())})').join(', ')}.',
     ].join(' ');
   });
 
@@ -99,13 +124,12 @@ class Backup {
   }
 
   /// Dosya elle değiştirilmiş veya başka bir dosya olabilir; her şey denetlenir.
-  static List<Reminder> _read(String text) {
-    const broken = TaskException('Bu dosya bir Yako yedeği değil ya da bozuk.');
+  static Map<dynamic, dynamic> _read(String text) {
     final Object? json;
     try {
       json = jsonDecode(text);
     } on FormatException {
-      throw broken;
+      throw _broken;
     }
     if (json case {'uygulama': 'yako', 'surum': final int version}) {
       if (version > _version) {
@@ -114,20 +138,22 @@ class Backup {
         );
       }
     } else {
-      throw broken;
+      throw _broken;
     }
-    final items = json['hatirlatmalar'];
-    if (items is! List) throw broken;
+    return json;
+  }
+
+  static List<_Item> _items(Object? items) {
+    if (items is! List) throw _broken;
     return [
       for (final item in items)
         if (item case {'zaman': final String time, 'metin': final String text})
-          Reminder(
-            0,
-            (DateTime.tryParse(time) ?? (throw broken)).toLocal(),
-            text.trim().isEmpty ? throw broken : text,
+          (
+            (DateTime.tryParse(time) ?? (throw _broken)).toLocal(),
+            text.trim().isEmpty ? throw _broken : text,
           )
         else
-          throw broken,
+          throw _broken,
     ];
   }
 }
