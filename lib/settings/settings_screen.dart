@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../backup/backup.dart';
 import '../backup/backup_section.dart';
 import '../character/mood_screen.dart';
+import '../lesson/lesson_store.dart';
+import '../lesson/tease_section.dart';
 import '../memory/memory_section.dart';
 import '../notes/notes.dart';
 import '../wake/wake.dart';
@@ -16,12 +18,14 @@ class SettingsScreen extends StatefulWidget {
     required this.wake,
     required this.backup,
     required this.memory,
+    required this.lessons,
   });
 
   final KeyStore keyStore;
   final Wake wake;
   final Backup backup;
   final Notes memory;
+  final LessonStore lessons;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -115,6 +119,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           WakeSection(wake: widget.wake),
           const SizedBox(height: 32),
           MemorySection(memory: widget.memory),
+          const SizedBox(height: 32),
+          TeaseSection(store: widget.lessons),
           const SizedBox(height: 32),
           BackupSection(backup: widget.backup),
           const SizedBox(height: 16),

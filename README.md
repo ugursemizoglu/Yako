@@ -44,7 +44,7 @@ her dediğini de onaylamaz. 😏
 | 🧠 **"Kafam karışık"** | Aklındakileri dağınık da olsa anlat, "bu kadar" de. Yako not, iş, alışveriş ve hatırlatma olarak ayırır, okur, onaylarsan kaydeder. "Dişçi salı günü" diye düzeltebilirsin. |
 | 💙 **Hafıza** | "Bunu unutma, kızımın adı Elif" de; sonraki sohbetlerde de bilsin. "Hakkımda ne biliyorsun?" deyince sayar, "bunu unut" deyince siler. Ayarlardan da görüp silebilirsin. |
 | 📚 **Kütüphane** | Çalışma dosyalarını telefonundaki "ogrenme" klasöründen gösterir: altyazı, ses, video, pdf, yazı ve link ekle; hangisinin hazır olduğunu gör. |
-| 🎧 **Dil modu** *(yapılıyor)* | Kendi altyazı ve ses dosyalarınla dinleme ve gölgeleme çalışması. Önce İngilizce, Rusça ve Almanca. Henüz kullanıma hazır değil. |
+| 🎧 **Dil modu** *(ilk adım)* | Kendi altyazı ve ses dosyalarınla dinleme ve gölgeleme: Yako cümleyi çalar, sen tekrar edersin, eksik ve yanlış kelimeyi söyler, zor kelimeleri günler sonra yine sorar. İngilizce, Rusça, Almanca. Derste yapay zeka kullanılmaz. |
 | 📅 **Takvim** | Etkinliği doldurur, sen kaydedersin. |
 | 📱 **Uygulama aç, "kapat" de** | Uygulamayı açar; "kapat" deyince medyayı durdurup ana ekrana döner. Küçük pencerede oynayan video durur ama pencere ekranda kalabilir. |
 
@@ -82,6 +82,7 @@ Hepsi kodla çizilir, resim dosyası kullanılmaz: [`yako_painter.dart`](lib/cha
 "YouTube'u aç."
 "Kafam karışık."                  →  anlat, "bu kadar" de, Yako ayırsın
 "Kahveyi şekersiz içerim, bunu unutma."
+"İngilizce çalışalım."              →  kaldığın dosyadan ders başlar
 "Kapat."
 ```
 
@@ -122,7 +123,9 @@ Hepsi kodla çizilir, resim dosyası kullanılmaz: [`yako_painter.dart`](lib/cha
   seni tanısın diye söylediğin her sözle birlikte gönderilirler. Yalnızca telefon kilitliyken
   gönderilmezler. Gizli kalması gerekeni hafızaya aldırma. Unutturduğun bilgi telefondan silinir;
   daha önce gönderilmiş olanı geri alamayız.
-- **Yedek dosyası şifresizdir.** Hatırlatmaların, notların, listelerin ve hafızan içinde düz yazı
+- **Dil dersinde Gemini'ye hiçbir şey gitmez.** Ders dosyaların telefonundan çıkmaz. Yalnızca sesin,
+  sohbetteki gibi telefonun konuşma tanıma hizmetiyle yazıya çevrilir.
+- **Yedek dosyası şifresizdir.** Hatırlatmaların, notların, listelerin, ders kelimelerin ve hafızan içinde düz yazı
   olarak durur; dosyayı açan herkes okuyabilir. Nereye kaydettiğine dikkat et. Gemini anahtarın
   yedeğe girmez.
 - **Arama ve mesaj** her zaman senin onayını bekler.
@@ -153,6 +156,7 @@ flowchart LR
 | [`lib/character`](lib/character) | Yako'nun çizimi ve halleri |
 | [`lib/talk`](lib/talk) | Sohbet akışı ve ana ekran |
 | [`lib/tasks`](lib/tasks) | Telefon işleri, onaylar, Türkçe tarih ve isim eşleştirme |
+| [`lib/lesson`](lib/lesson) | Dil dersi: karşılaştırma, takılma, kelime tekrarı |
 | [`lib/library`](lib/library) | Kütüphane: klasör, altyazı okuma, dosya durumları |
 | [`lib/memory`](lib/memory) | Ayarlardaki hafıza listesi |
 | [`lib/ai`](lib/ai) | Kişilik ve yapay zeka bağlantısı (sağlayıcı değiştirilebilir) |
@@ -175,7 +179,7 @@ Testler için: `flutter test`
 - [x] "Kafam karışık": dağınık anlatılanı toparlama
 - [x] Hafıza: hatırlasın, "bunu unut" deyince silsin
 - [x] Kütüphane
-- [ ] Dil modu: dinleme ve gölgeleme *(yapılıyor)*
+- [x] Dil modu: dinleme ve gölgeleme
 - [ ] Dil modu: kalıplar ve yeni cümleler
 - [ ] Dil modu: yabancı dilde sohbet
 - [ ] "Hey Yako" için pil ölçümü

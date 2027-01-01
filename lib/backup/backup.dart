@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import '../lesson/lesson_store.dart';
+import '../library/language.dart';
 import '../lists/lists.dart';
 import '../notes/notes.dart';
 import '../tasks/phone.dart';
@@ -21,6 +23,7 @@ class Backup {
     required this.notes,
     required this.lists,
     required this.memory,
+    required this.words,
     required this.files,
     this.now = DateTime.now,
   });
@@ -31,6 +34,7 @@ class Backup {
   final Notes notes;
   final Lists lists;
   final Notes memory;
+  final LessonStore words;
   final UserFiles files;
   final DateTime Function() now;
 
@@ -43,6 +47,7 @@ class Backup {
     final allNotes = await notes.all();
     final open = await lists.open();
     final facts = await memory.all();
+    final studied = await words.words();
     final t = now();
     String two(int n) => n.toString().padLeft(2, '0');
     final saved = await _pick(
@@ -62,6 +67,16 @@ class Backup {
           ],
           'notlar': _texts(allNotes),
           'hafiza': _texts(facts),
+          // Cümlesi ders dosyasından geldiği için yazılmaz.
+          'kelimeler': [
+            for (final w in studied)
+              {
+                'dil': w.language.id,
+                'kelime': w.word,
+                'kutu': w.box,
+                'zaman': w.due.toUtc().toIso8601String(),
+              },
+          ],
           'listeler': [
             for (final i in open) {'liste': i.kind.id, 'metin': i.text},
           ],
@@ -71,7 +86,7 @@ class Backup {
     return saved
         ? 'Yedek kaydedildi: ${reminders.length} hatırlatma, '
               '${allNotes.length} not, ${open.length} liste maddesi, '
-              '${facts.length} hafıza bilgisi.'
+              '${facts.length} hafıza bilgisi, ${studied.length} kelime.'
         : null;
   });
 
@@ -96,6 +111,7 @@ class Backup {
     // Eski sürümlerin yedeğinde bu bölümler yok.
     final wantedNotes = _items(json['notlar'] ?? const <Object?>[]);
     final wantedFacts = _items(json['hafiza'] ?? const <Object?>[]);
+    final wantedWords = _words(json['kelimeler'] ?? const <Object?>[]);
     final wantedItems = _listItems(json['listeler'] ?? const <Object?>[]);
 
     final known = {for (final r in await phone.reminders()) _key(r)};
@@ -116,6 +132,7 @@ class Backup {
     if (freshNotes.isNotEmpty) await notes.addAll(freshNotes);
     if (freshFacts.isNotEmpty) await memory.addAll(freshFacts);
     final freshItems = await lists.add(wantedItems);
+    final freshWords = await words.addMissing(wantedWords);
     for (final r in fresh) {
       await phone.remind(r.at, r.text, repeat: r.repeat);
     }
@@ -125,6 +142,7 @@ class Backup {
         (freshNotes.length, 'not'),
         (freshItems.length, 'liste maddesi'),
         (freshFacts.length, 'hafıza bilgisi'),
+        (freshWords, 'kelime'),
       ])
         if (count > 0) '$count $name',
     ];
@@ -213,6 +231,30 @@ class Backup {
           ListItem(
             ListKind.of(list) ?? (throw _broken),
             text.trim().isEmpty ? throw _broken : text,
+          )
+        else
+          throw _broken,
+    ];
+  }
+
+  static List<StudyWord> _words(Object? items) {
+    if (items is! List) throw _broken;
+    return [
+      for (final item in items)
+        if (item
+            case {
+              'dil': final String language,
+              'kelime': final String word,
+              'kutu': final int box,
+              'zaman': final String time,
+            }
+            when box >= 0 && box < LessonStore.days.length)
+          StudyWord(
+            Language.of(language) ?? (throw _broken),
+            word.trim().isEmpty ? throw _broken : word,
+            word,
+            box,
+            (DateTime.tryParse(time) ?? (throw _broken)).toLocal(),
           )
         else
           throw _broken,

@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yako/backup/backup.dart';
+import 'package:yako/lesson/lesson_store.dart';
+import 'package:yako/library/language.dart';
 import 'package:yako/lists/lists.dart';
 import 'package:yako/notes/notes.dart';
 import 'package:yako/tasks/phone.dart';
@@ -16,6 +18,7 @@ void main() {
   late Notes notes;
   late Lists lists;
   late Notes memory;
+  late LessonStore words;
   var now = DateTime(2027, 1, 1, 12);
 
   setUp(() {
@@ -25,11 +28,13 @@ void main() {
     notes = Notes(FakeStore());
     lists = Lists(FakeStore());
     memory = Notes.memory(FakeStore());
+    words = LessonStore(FakeStore());
     backup = Backup(
       phone: phone,
       notes: notes,
       lists: lists,
       memory: memory,
+      words: words,
       files: files,
       now: () => now,
     );
@@ -43,7 +48,7 @@ void main() {
     expect(
       await backup.save(),
       'Yedek kaydedildi: 2 hatırlatma, 0 not, 0 liste maddesi, '
-      '0 hafıza bilgisi.',
+      '0 hafıza bilgisi, 0 kelime.',
     );
     expect(files.name, 'yako-yedek-2027-01-01.json');
 
@@ -112,6 +117,16 @@ void main() {
     expect(await backup.restore(), '1 hafıza bilgisi geri yüklendi.');
     expect((await memory.all()).single.text, 'Kızımın adı Elif');
     expect(await notes.all(), isEmpty);
+    expect(await backup.restore(), contains('yeni bir şey yok'));
+  });
+
+  test('kelimeler yedeğe cümlesiz girer', () async {
+    await words.learn(Language.english, 'Though', 'Secret line though.', now);
+    await backup.save();
+    expect(files.saved, isNot(contains('Secret')));
+    await words.forget(Language.english, 'though');
+    expect(await backup.restore(), '1 kelime geri yüklendi.');
+    expect((await words.words()).single.word, 'though');
     expect(await backup.restore(), contains('yeni bir şey yok'));
   });
 

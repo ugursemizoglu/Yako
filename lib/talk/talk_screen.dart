@@ -5,7 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../backup/backup.dart';
 import '../character/yako_mood.dart';
 import '../character/yako_view.dart';
-import '../library/library.dart';
+import '../lesson/lesson.dart';
+import '../library/language.dart';
 import '../library/library_screen.dart';
 import '../settings/key_store.dart';
 import '../settings/settings_screen.dart';
@@ -19,14 +20,14 @@ class TalkScreen extends StatefulWidget {
     required this.keyStore,
     required this.wake,
     required this.backup,
-    required this.library,
+    required this.lessons,
   });
 
   final TalkController controller;
   final KeyStore keyStore;
   final Wake wake;
   final Backup backup;
-  final Library library;
+  final Lessons lessons;
 
   @override
   State<TalkScreen> createState() => _TalkScreenState();
@@ -50,12 +51,14 @@ class _TalkScreenState extends State<TalkScreen> {
     _lifecycle = AppLifecycleListener(onShow: _onShow, onHide: controller.stop);
     controller.addListener(_passMicrophone);
     widget.wake.onWoken = _onWoken;
+    controller.onStudy = _openLibrary;
     WidgetsBinding.instance.addPostFrameCallback((_) => controller.start());
   }
 
   @override
   void dispose() {
     widget.wake.onWoken = null;
+    controller.onStudy = null;
     controller.removeListener(_passMicrophone);
     _lifecycle.dispose();
     super.dispose();
@@ -102,16 +105,19 @@ class _TalkScreenState extends State<TalkScreen> {
     return !await phone.locked() || await phone.unlock();
   }
 
-  Future<void> _openLibrary() async {
+  Future<void> _openLibrary([Language? study]) async {
     if (_inLibrary || !await _unlocked() || !mounted) return;
     _inLibrary = true;
-    unawaited(controller.stop());
+    await controller.stop();
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => LibraryScreen(library: widget.library),
+        builder: (_) => LibraryScreen(lessons: widget.lessons, study: study),
       ),
     );
     _inLibrary = false;
+    // Ders ekranı kapanırken mikrofonu sohbetin elinden almasın.
+    await widget.lessons.stop();
     if (mounted && _visible) await controller.start();
   }
 
@@ -126,6 +132,7 @@ class _TalkScreenState extends State<TalkScreen> {
           wake: widget.wake,
           backup: widget.backup,
           memory: controller.planner.memory,
+          lessons: widget.lessons.store,
         ),
       ),
     );

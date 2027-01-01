@@ -29,37 +29,53 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) :
 
     private val channel = MethodChannel(messenger, "yako/voice")
     private val main = Handler(Looper.getMainLooper())
-    private val turkish = Locale.forLanguageTag("tr-TR")
-
     private var recognizer: SpeechRecognizer? = null
     private var listenResult: MethodChannel.Result? = null
+    private var listenLanguage = TURKISH
     private var awaitingPermission = false
 
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
+    /** Dil başına bir ses motoru: derste cümle ile Türkçe söz art arda okunur. */
+    private val engines = HashMap<String, TextToSpeech>()
+    private val ready = HashSet<String>()
+    private val clips = ClipPlayer(activity)
     private var speakResult: MethodChannel.Result? = null
     private var speakText = ""
+    private var speakLanguage = TURKISH
+    private var speakRate = 1f
     private var utterance = 0
     private val mouth = MouthTrack()
 
     init {
         channel.setMethodCallHandler(this)
-        openTts(engine = null) // İlk cevap ses motorunun açılmasını beklemesin.
+        openTts(TURKISH, engine = null) // İlk cevap ses motorunun açılmasını beklemesin.
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "listen" -> listen(result)
+            "listen" -> listen(call.argument("language")!!, result)
             "cancelListening" -> {
                 cancelListening()
                 result.success(null)
             }
-            "speak" -> speak(call.arguments as String, result)
+            "speak" -> speak(
+                call.argument("text")!!,
+                call.argument("language")!!,
+                call.argument<Double>("rate")!!.toFloat(),
+                result,
+            )
+            "play" -> play(
+                call.argument("uri")!!,
+                call.argument("from")!!,
+                call.argument("to")!!,
+                call.argument<Double>("rate")!!.toFloat(),
+                result,
+            )
             "stopSpeaking" -> {
                 stopSpeaking()
                 result.success(null)
             }
             "release" -> {
+                clips.release()
                 releaseFocus()
                 result.success(null)
             }
@@ -71,6 +87,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) :
     fun quiet() {
         cancelListening()
         stopSpeaking()
+        clips.release()
         releaseFocus()
     }
 
@@ -99,18 +116,20 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) :
     fun dispose() {
         quiet()
         channel.setMethodCallHandler(null)
-        tts?.shutdown()
-        tts = null
+        engines.values.forEach { it.shutdown() }
+        engines.clear()
+        ready.clear()
     }
 
     // --- Dinleme ---
 
-    private fun listen(result: MethodChannel.Result) {
+    private fun listen(language: String, result: MethodChannel.Result) {
         if (listenResult != null) {
             result.error("busy", null, null)
             return
         }
         listenResult = result
+        listenLanguage = language
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -148,7 +167,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
             )
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, listenLanguage)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         val current = SpeechRecognizer.createSpeechRecognizer(activity)
         recognizer = current
@@ -216,35 +235,53 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) :
 
     // --- Konuşma ---
 
-    private fun speak(text: String, result: MethodChannel.Result) {
+    private fun speak(text: String, language: String, rate: Float, result: MethodChannel.Result) {
         stopSpeaking()
         speakResult = result
         speakText = text
-        if (ttsReady) startSpeaking() else if (tts == null) openTts(engine = null)
+        speakLanguage = language
+        speakRate = rate
+        if (language in ready) {
+            startSpeaking()
+        } else if (language !in engines) {
+            openTts(language, engine = null)
+        }
     }
 
-    /** Önce telefonun varsayılan sesini, Türkçesi yoksa Google'ınkini dener. */
-    private fun openTts(engine: String?) {
-        tts = TextToSpeech(activity, { status ->
-            main.post { onTtsOpened(status, engine) }
+    /** Dosyadaki bir cümleyi kendi sesinden çalar. */
+    private fun play(uri: String, from: Int, to: Int, rate: Float, result: MethodChannel.Result) {
+        stopSpeaking()
+        holdFocus()
+        speakResult = result
+        speakLanguage = ""
+        clips.play(uri, from, to, rate) { ok ->
+            finishSpeaking { if (ok) it.success(null) else it.error("no_clip", null, null) }
+        }
+    }
+
+    /** Önce telefonun varsayılan sesini, o dil yoksa Google'ınkini dener. */
+    private fun openTts(language: String, engine: String?) {
+        engines[language] = TextToSpeech(activity, { status ->
+            main.post { onTtsOpened(status, language, engine) }
         }, engine)
     }
 
-    private fun onTtsOpened(status: Int, engine: String?) {
-        val opened = tts ?: return
+    private fun onTtsOpened(status: Int, language: String, engine: String?) {
+        val opened = engines[language] ?: return
+        val waiting = speakResult != null && speakLanguage == language
         if (status == TextToSpeech.SUCCESS &&
-            opened.setLanguage(turkish) >= TextToSpeech.LANG_AVAILABLE
+            opened.setLanguage(Locale.forLanguageTag(language)) >= TextToSpeech.LANG_AVAILABLE
         ) {
             opened.setOnUtteranceProgressListener(progress)
-            ttsReady = true
-            if (speakResult != null) startSpeaking()
+            ready += language
+            if (waiting) startSpeaking()
             return
         }
         opened.shutdown()
-        tts = null
+        engines -= language
         if (engine == null) {
-            openTts(GOOGLE_TTS)
-        } else {
+            openTts(language, GOOGLE_TTS)
+        } else if (waiting) {
             finishSpeaking { it.error("no_voice", null, null) }
         }
     }
@@ -252,12 +289,14 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) :
     private fun startSpeaking() {
         val id = (++utterance).toString()
         mouth.reset()
+        val tts = engines[speakLanguage]
+        tts?.setSpeechRate(speakRate)
         val status = tts?.speak(speakText, TextToSpeech.QUEUE_FLUSH, null, id)
         if (status != TextToSpeech.SUCCESS) {
             // Ses hizmeti kapanmış olabilir; sonraki sefere yeniden açılsın.
             tts?.shutdown()
-            tts = null
-            ttsReady = false
+            engines -= speakLanguage
+            ready -= speakLanguage
             finishSpeaking { it.error("failed", null, null) }
         }
     }
@@ -270,7 +309,8 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) :
 
     private fun stopSpeaking() {
         utterance++
-        tts?.stop()
+        engines.values.forEach { it.stop() }
+        clips.stop()
         finishSpeaking { it.success(null) }
     }
 
@@ -313,6 +353,7 @@ class VoiceBridge(private val activity: Activity, messenger: BinaryMessenger) :
 
     private companion object {
         const val MIC_REQUEST = 4101
+        const val TURKISH = "tr-TR"
         const val GOOGLE_TTS = "com.google.android.tts"
     }
 }

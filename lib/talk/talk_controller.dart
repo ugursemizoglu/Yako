@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../ai/chat_provider.dart';
 import '../ai/persona.dart';
+import '../library/language.dart';
 import '../tasks/phone.dart';
 import '../tasks/task_planner.dart';
 import '../tasks/turkish.dart';
@@ -42,6 +43,9 @@ class TalkController extends ChangeNotifier {
   final Future<ChatProvider?> Function() openProvider;
   final TaskPlanner planner;
   final Duration retryDelay;
+
+  /// "İngilizce çalışalım" denince.
+  void Function(Language language)? onStudy;
 
   /// Bu kadar sessizlikten sonra sürekli dinleme bırakılır.
   final Duration silenceLimit;
@@ -411,6 +415,10 @@ class TalkController extends ChangeNotifier {
       }
       // Kullanıcı bu arada uygulamadan çıktıysa arkasından iş yapma.
       if (session != _session) return 'Yarıda kaldı, yapılmadı';
+      if (plan.study case final language?) {
+        onStudy?.call(language);
+        return plan.result;
+      }
       if (plan.collect) {
         return await _clearMind(provider, [?asked], session);
       }

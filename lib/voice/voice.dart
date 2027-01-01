@@ -1,10 +1,16 @@
 import 'package:flutter/services.dart';
 
+const turkish = 'tr-TR';
+
 /// Yako'nun kulağı ve sesi.
 abstract interface class Voice {
   /// Kullanıcıyı dinler. Dinleme iptal edilirse null döner.
   /// Sorun olursa [VoiceException] fırlatır.
-  Future<String?> listen({required void Function(String text) onPartial});
+  /// [language] "tr-TR" gibi.
+  Future<String?> listen({
+    required void Function(String text) onPartial,
+    String language = turkish,
+  });
 
   Future<void> cancelListening();
 
@@ -13,7 +19,13 @@ abstract interface class Voice {
   Future<void> speak(
     String text, {
     required void Function(double level) onMouth,
+    String language = turkish,
+    double rate = 1,
   });
+
+  /// Ses veya videonun [from] ile [to] milisaniyeleri arasını çalar;
+  /// [stopSpeaking] susturur.
+  Future<void> play(String uri, int from, int to, {double rate = 1});
 
   Future<void> stopSpeaking();
 
@@ -71,24 +83,58 @@ class AndroidVoice implements Voice {
     'no_voice':
         'Telefonunda Türkçe ses yok. Ayarlarda "Metin okuma" bölümünden '
         'Türkçe sesi indirebilirsin.',
+    'no_clip': 'Dosyanın sesini çalamadım.',
+  };
+
+  /// Derste çalışılan dil için.
+  static const _foreign = {
+    'language':
+        'Telefonunda bu dilin dinleme paketi yok. İndirmeyi başlattım, birkaç '
+        'dakika sonra tekrar dener misin?',
+    'no_voice':
+        'Telefonunda bu dilin sesi yok. Ayarlarda "Metin okuma" bölümünden '
+        'indirebilirsin.',
   };
 
   void Function(String)? _onPartial;
   void Function(double)? _onMouth;
 
   @override
-  Future<String?> listen({required void Function(String) onPartial}) {
+  Future<String?> listen({
+    required void Function(String) onPartial,
+    String language = turkish,
+  }) {
     _onPartial = onPartial;
-    return _call<String>('listen');
+    return _call<String>('listen', {'language': language});
   }
 
   @override
   Future<void> cancelListening() => _call<void>('cancelListening');
 
   @override
-  Future<void> speak(String text, {required void Function(double) onMouth}) {
+  Future<void> speak(
+    String text, {
+    required void Function(double) onMouth,
+    String language = turkish,
+    double rate = 1,
+  }) {
     _onMouth = onMouth;
-    return _call<void>('speak', text);
+    return _call<void>('speak', {
+      'text': text,
+      'language': language,
+      'rate': rate,
+    });
+  }
+
+  @override
+  Future<void> play(String uri, int from, int to, {double rate = 1}) {
+    _onMouth = null;
+    return _call<void>('play', {
+      'uri': uri,
+      'from': from,
+      'to': to,
+      'rate': rate,
+    });
   }
 
   @override
@@ -97,12 +143,16 @@ class AndroidVoice implements Voice {
   @override
   Future<void> release() => _call<void>('release');
 
-  Future<T?> _call<T>(String method, [Object? argument]) async {
+  Future<T?> _call<T>(String method, [Map<String, Object>? argument]) async {
     try {
       return await _channel.invokeMethod<T>(method, argument);
     } on PlatformException catch (e) {
       throw VoiceException(
-        _messages[e.code] ?? 'Seste bir sorun oldu. Bir daha dener misin?',
+        ((argument?['language'] ?? turkish) == turkish
+                ? null
+                : _foreign[e.code]) ??
+            _messages[e.code] ??
+            'Seste bir sorun oldu. Bir daha dener misin?',
         kind: switch (e.code) {
           'no_speech' => VoiceProblem.silence,
           'busy' || 'failed' => VoiceProblem.hiccup,

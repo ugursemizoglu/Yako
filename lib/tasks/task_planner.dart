@@ -1,4 +1,5 @@
 import '../ai/chat_provider.dart';
+import '../library/language.dart';
 import '../lists/lists.dart';
 import '../notes/notes.dart';
 import 'phone.dart';
@@ -16,6 +17,7 @@ class TaskPlan {
     this.after,
     this.rest = false,
     this.collect = false,
+    this.study,
     required this.result,
   });
 
@@ -38,6 +40,9 @@ class TaskPlan {
 
   /// Yako uzun bir anlatıyı dinleyip [TaskPlanner.bundle] ile ayırır.
   final bool collect;
+
+  /// Bu dilde ders açılır, sohbet durur.
+  final Language? study;
 
   /// Yapay zekaya bildirilen sonuç.
   final String result;
@@ -514,6 +519,13 @@ class TaskPlanner {
           before: 'Anlat, dinliyorum. Bitince "bu kadar" de.',
           collect: true,
           result: 'Dinlendi',
+        ),
+      ),
+      'dil_calis' => Future.value(
+        TaskPlan(
+          before: 'Tamam, çalışalım.',
+          study: Language.of(args.text('dil')),
+          result: 'Ders açıldı',
         ),
       ),
       'takvime_ekle' => _event(args),
@@ -1212,11 +1224,21 @@ final _address = RegExp(
 );
 final _call112 = RegExp(r'^(112|1 1 2|yuz on iki|bir bir iki) ?(yi|i)? ara$');
 
+final _study = RegExp(
+  r'^(?:hadi |haydi |bugun |biraz |simdi )*(ingilizce|rusca|almanca)'
+  r'(?: dersi| dersine| dersini)? '
+  r'(?:calisalim|calisayim|calisalim mi|calis|calismak istiyorum|baslat|basla'
+  r'|baslayalim|ac)$',
+);
+
 /// Yapay zekaya sormadan yapılan komutlar. Yalnızca sözün tamamı komutsa
 /// tanınır; "fırını kapat" veya "112'yi arama" komut değildir.
 ToolCall? localCommand(String text) {
   final words = fold(text).replaceAll(_address, '');
   if (_call112.hasMatch(words)) return const ToolCall('ara', {'kisi': '112'});
+  if (_study.firstMatch(words) case final match?) {
+    return ToolCall('dil_calis', {'dil': match[1]});
+  }
   return switch (words) {
     'kapat' => const ToolCall('kapat', {}),
     'kafam karisik' ||

@@ -1,0 +1,39 @@
+1
+00:00:01,000 --> 00:00:03,500
+Every morning, the old baker opens his window.
+
+2
+00:00:04,200 --> 00:00:06,800
+He listens to the sea and smiles.
+
+3
+00:00:07,500 --> 00:00:09,300
+"Good morning, little boat!" he says.
+
+4
+00:00:10,000 --> 00:00:12,000
+One day, the boat was not there
+
+5
+00:00:12,100 --> 00:00:14,000
+and the water was very quiet.
+
+6
+00:00:15,000 --> 00:00:17,500
+He put on his yellow hat and ran to the beach.
+
+7
+00:00:18,200 --> 00:00:20,800
+A small blue light was moving between the rocks.
+
+8
+00:00:21,500 --> 00:00:24,500
+"Don't worry," said the light. "I found your boat."
+
+9
+00:00:25,500 --> 00:00:28,000
+The baker laughed and gave the light some warm bread.
+
+10
+00:00:28,800 --> 00:00:31,000
+Now they have breakfast together every day.

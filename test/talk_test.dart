@@ -4,6 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yako/ai/chat_provider.dart';
 import 'package:yako/backup/backup.dart';
+import 'package:yako/lesson/lesson.dart';
+import 'package:yako/lesson/lesson_store.dart';
+import 'package:yako/library/language.dart';
 import 'package:yako/library/library.dart';
 import 'package:yako/lists/lists.dart';
 import 'package:yako/memory/memory_section.dart';
@@ -21,65 +24,12 @@ import 'fake_files.dart';
 import 'fake_folder.dart';
 import 'fake_phone.dart';
 import 'fake_store.dart';
+import 'fake_voice.dart';
 
 String textOf(ChatMessage m) => switch (m) {
   UserSaid(:final text) || YakoSaid(:final text) => text,
   TasksDone(:final results) => results.join(' / '),
 };
-
-const silence = VoiceException('duymadım', kind: VoiceProblem.silence);
-const hiccup = VoiceException('tökezledim', kind: VoiceProblem.hiccup);
-
-/// Sıradaki sözleri/hataları verir; sıra bitince iptal edilene kadar bekler.
-class FakeVoice implements Voice {
-  final script = <Object>[];
-  final spoken = <String>[];
-  int listens = 0;
-  Completer<String?>? open;
-  Completer<void>? speaking;
-
-  @override
-  Future<String?> listen({required void Function(String) onPartial}) async {
-    if (open != null) throw StateError('iki dinleme çakıştı');
-    listens++;
-    if (script.isEmpty) return (open = Completer()).future;
-    final next = script.removeAt(0);
-    if (next is! String) throw next;
-    onPartial(next);
-    return next;
-  }
-
-  @override
-  Future<void> cancelListening() async {
-    open?.complete(null);
-    open = null;
-  }
-
-  @override
-  Future<void> speak(
-    String text, {
-    required void Function(double) onMouth,
-  }) async {
-    if (mute) throw const VoiceException('ses yok');
-    spoken.add(text);
-    onMouth(0.7);
-    await speaking?.future;
-  }
-
-  /// Ses hizmeti bozuk mu?
-  bool mute = false;
-
-  int releases = 0;
-
-  @override
-  Future<void> release() async => releases++;
-
-  @override
-  Future<void> stopSpeaking() async {
-    speaking?.complete();
-    speaking = null;
-  }
-}
 
 class FakeProvider implements ChatProvider {
   Future<String> Function() answer = () async => 'merhaba';
@@ -146,6 +96,7 @@ void main() {
   late TaskPlanner planner;
   late FakeFiles files;
   late Backup backup;
+  late Lessons lessons;
 
   setUp(() {
     voice = FakeVoice();
@@ -155,11 +106,13 @@ void main() {
     final notes = Notes(FakeStore());
     final lists = Lists(FakeStore());
     final memory = Notes.memory(FakeStore());
+    final words = LessonStore(FakeStore());
     backup = Backup(
       phone: phone,
       notes: notes,
       lists: lists,
       memory: memory,
+      words: words,
       files: files,
     );
     planner = TaskPlanner(
@@ -168,6 +121,12 @@ void main() {
       lists: lists,
       memory: memory,
       now: () => DateTime(2026, 12, 31, 21, 30),
+    );
+    lessons = Lessons(
+      voice: voice,
+      planner: planner,
+      store: words,
+      library: Library(FakeFolder(), FakeStore()),
     );
     talk = TalkController(
       voice: voice,
@@ -209,7 +168,7 @@ void main() {
           keyStore: FakeKeyStore(),
           wake: wake,
           backup: backup,
-          library: Library(FakeFolder(), FakeStore()),
+          lessons: lessons,
         ),
       ),
     );
@@ -638,7 +597,7 @@ void main() {
             keyStore: FakeKeyStore(),
             wake: FakeWake(),
             backup: backup,
-            library: Library(FakeFolder(), FakeStore()),
+            lessons: lessons,
           ),
         ),
       );
@@ -650,6 +609,16 @@ void main() {
       expect(phone.done.single, startsWith('wa 905350000000 geç'));
       await talk.stop();
     });
+  });
+
+  test('İngilizce çalışalım deyince yapay zekasız ders açılır', () async {
+    final opened = <Language>[];
+    talk.onStudy = opened.add;
+    voice.script.addAll(['hadi İngilizce çalışalım', 'rusça dersini başlat']);
+    unawaited(talk.start());
+    await pumpEventQueue();
+    expect(opened, [Language.english, Language.russian]);
+    expect(provider.asked, isEmpty);
   });
 
   group('hafıza', () {
@@ -893,7 +862,7 @@ void main() {
           keyStore: keys,
           wake: wake,
           backup: backup,
-          library: Library(FakeFolder(), FakeStore()),
+          lessons: lessons,
         ),
       ),
     );

@@ -3,15 +3,22 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yako/lesson/lesson.dart';
+import 'package:yako/lesson/lesson_store.dart';
 import 'package:yako/library/files.dart';
 import 'package:yako/library/language.dart';
 import 'package:yako/library/library.dart';
 import 'package:yako/library/library_screen.dart';
 import 'package:yako/library/text.dart';
+import 'package:yako/lists/lists.dart';
+import 'package:yako/notes/notes.dart';
 import 'package:yako/tasks/phone.dart';
+import 'package:yako/tasks/task_planner.dart';
 
 import 'fake_folder.dart';
+import 'fake_phone.dart';
 import 'fake_store.dart';
+import 'fake_voice.dart';
 
 Uint8List bytes(String text) => utf8.encode(text);
 
@@ -132,6 +139,7 @@ void main() {
     late FakeFolder folder;
     late FakeStore store;
     late Library library;
+    late Lessons lessons;
     const at = 'ingilizce/materyal/';
     final srt = bytes(cue(1, '01,000', '02,000', 'Hello there.'));
 
@@ -139,6 +147,17 @@ void main() {
       folder = FakeFolder();
       store = FakeStore();
       library = Library(folder, store);
+      lessons = Lessons(
+        voice: FakeVoice(),
+        planner: TaskPlanner(
+          FakePhone(),
+          notes: Notes(store),
+          lists: Lists(store),
+          memory: Notes.memory(store),
+        ),
+        store: LessonStore(store),
+        library: library,
+      );
     });
 
     Future<Map<String, FileState>> states([
@@ -222,7 +241,7 @@ void main() {
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        MaterialApp(home: LibraryScreen(library: library)),
+        MaterialApp(home: LibraryScreen(lessons: lessons)),
       );
       await tester.pumpAndSettle();
     }

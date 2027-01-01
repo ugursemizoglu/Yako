@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../lesson/lesson.dart';
+import '../lesson/lesson_screen.dart';
 import '../tasks/phone.dart';
 import 'files.dart';
 import 'language.dart';
@@ -7,20 +9,24 @@ import 'library.dart';
 
 /// Kullanıcının çalışma dosyaları.
 class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({super.key, required this.library});
+  const LibraryScreen({super.key, required this.lessons, this.study});
 
-  final Library library;
+  final Lessons lessons;
+
+  /// "İngilizce çalışalım" denerek açıldıysa; ders kendiliğinden başlar.
+  final Language? study;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
-  Library get library => widget.library;
+  Library get library => widget.lessons.library;
 
   /// null: henüz bilinmiyor.
   bool? _ready;
-  Language _language = Language.english;
+  late Language _language = widget.study ?? Language.english;
+  int _due = 0;
   Map<Shelf, List<LibraryItem>> _shelves = const {};
   bool _busy = true;
   String? _problem;
@@ -28,8 +34,43 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void initState() {
     super.initState();
-    _run(() async {});
+    _run(() async {}).then((_) {
+      if (widget.study != null && mounted) _studyLast();
+    });
   }
+
+  /// En son çalışılan, yoksa ilk uygun materyal.
+  Future<void> _studyLast() async {
+    if (_ready != true) return;
+    final ready = [
+      for (final i in _shelves[Shelf.material] ?? const <LibraryItem>[])
+        if (i.text != null) i,
+    ];
+    if (ready.isEmpty) {
+      setState(() => _problem = 'Önce materyal ekle, bir altyazı yeter.');
+      return;
+    }
+    final last = await widget.lessons.store.lastFile(_language);
+    final same = ready.where((i) => i.text == last);
+    await _study(
+      same.where((i) => i.media != null).firstOrNull ??
+          same.firstOrNull ??
+          ready.first,
+      autoStart: true,
+    );
+  }
+
+  Future<void> _study(LibraryItem? item, {bool autoStart = false}) =>
+      _run(() async {
+        final lesson = await widget.lessons.open(_language, item);
+        if (!mounted) return lesson.dispose();
+        setState(() => _busy = false);
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => LessonScreen(lesson: lesson, autoStart: autoStart),
+          ),
+        );
+      });
 
   /// İşi yapar, sonra listeyi yeniler. Sorunu ekranda gösterir.
   Future<void> _run(Future<void> Function() work) async {
@@ -62,14 +103,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (!ready) return;
     final language = _language;
     final shelves = await library.scan(language);
+    final due = await widget.lessons.store.due(language, DateTime.now());
     if (!mounted || language != _language) return;
-    setState(() => _shelves = shelves);
+    setState(() {
+      _shelves = shelves;
+      _due = due.length;
+    });
   }
 
   void _choose(Language language) {
     setState(() {
       _language = language;
       _shelves = const {};
+      _due = 0;
     });
     _run(() async {});
   }
@@ -154,6 +200,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (item.url case final url?) {
       return _run(() => library.files.openLink(url));
     }
+    await _study(item);
   }
 
   @override
@@ -205,6 +252,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
               selected: {_language},
               onSelectionChanged: _busy ? null : (s) => _choose(s.single),
             ),
+            if (_due > 0) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _busy ? null : () => _study(null),
+                icon: const Icon(Icons.replay),
+                label: Text('$_due kelimenin tekrar zamanı geldi'),
+              ),
+            ],
             for (final shelf in Shelf.values) ..._shelf(theme, shelf),
             const SizedBox(height: 24),
             TextButton(
@@ -276,7 +331,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
               if (item.count > 0) '${item.count} cümle',
             ].join(' · '),
           ),
-          onTap: _busy || item.url == null ? null : () => _open(item),
+          onTap: _busy || (item.url == null && item.text == null)
+              ? null
+              : () => _open(item),
           trailing: IconButton(
             tooltip: 'Sil',
             icon: const Icon(Icons.delete_outline),
