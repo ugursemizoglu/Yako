@@ -221,6 +221,14 @@ void main() {
       await pumpEventQueue(times: 300);
     }
 
+    test('örnek klasördeki README ders sayılmaz', () async {
+      folder.files['ingilizce/materyal/README.md'] = sample;
+      folder.files['ingilizce/yontem/README.md'] = sample;
+      final shelves = await lessons.library.scan(en);
+      expect(shelves[Shelf.material]!.map((i) => i.name), ['ornek.srt']);
+      expect(shelves[Shelf.method], isEmpty);
+    });
+
     test('doğru tekrar edilince ilerler, kaldığı yer saklanır', () async {
       final lesson = await lessons.open(en, await item());
       expect(lesson.lines, hasLength(10));

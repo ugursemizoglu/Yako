@@ -110,9 +110,10 @@ class Library {
     ],
   };
 
-  static List<FolderFile> _sorted(List<FolderFile> list) =>
-      list
-        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  /// README.md örnek klasörün açıklamasıdır, ders dosyası değil.
+  static List<FolderFile> _sorted(List<FolderFile> list) => list
+    ..removeWhere((f) => f.name.toLowerCase() == 'readme.md')
+    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   Future<List<LibraryItem>> _materials(Language language) async {
     final found = _sorted(await files.list(_path(language, Shelf.material)));

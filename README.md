@@ -109,6 +109,32 @@ Hepsi kodla çizilir, resim dosyası kullanılmaz: [`yako_painter.dart`](lib/cha
 > [!TIP]
 > Ses gelmiyorsa telefonun "Metin okuma" ayarlarından Türkçe sesi indir.
 
+## 📚 Kendi materyalini ekle
+
+Dersler senin dosyalarınla yapılır; uygulamanın içinde hazır film, dizi veya kitap yoktur.
+
+1. Yako'da **Kütüphane**'yi aç. İlk seferde telefonundaki **Documents/ogrenme** klasörünü seç;
+   eksik alt klasörleri Yako açar.
+2. Dili seç, **Dosya ekle**'ye bas. Başlamak için bir altyazı (`.srt`) yeter.
+3. Ses veya video da ekleyeceksen altyazıyla aynı adı ver: `bolum1.srt` ve `bolum1.mp3`.
+4. Dosyaya dokun ya da sohbette "İngilizce çalışalım" de.
+
+```text
+ogrenme/
+├── ingilizce/
+│   ├── materyal/   altyazı, ses, video, yazı, pdf, linkler.txt
+│   └── yontem/     çalışma yöntemini anlatan yazılar
+├── rusca/
+└── almanca/
+```
+
+Denemek için depodaki [özgün örnek altyazıyı](ornek-kutuphane/ogrenme/ingilizce/materyal/ornek.srt)
+kullanabilirsin. Klasör düzeni [`ornek-kutuphane`](ornek-kutuphane/ogrenme) içinde; oraya koyduğun
+kendi dosyaların git'e girmez.
+
+> [!NOTE]
+> Yalnızca kullanma hakkın olan dosyaları ekle. Dosyaların telefonunda kalır.
+
 ## 🔒 Gizlilik
 
 - **Sunucu yok.** Yako'nun arkasında seni izleyen bir sistem bulunmaz.

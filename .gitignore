@@ -93,3 +93,10 @@ Thumbs.db
 
 # Yalnızca bu bilgisayarda kalan çalışma notları
 CLAUDE.md
+
+# Örnek klasörde yalnızca açıklamalar ve özgün örnek paylaşılır; kişisel
+# ders dosyaları git'e girmez. Bu bölüm en sonda kalmalı.
+/ornek-kutuphane/**
+!/ornek-kutuphane/**/
+!/ornek-kutuphane/**/README.md
+!/ornek-kutuphane/ogrenme/ingilizce/materyal/ornek.srt
