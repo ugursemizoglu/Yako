@@ -75,7 +75,7 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
                         if (days.isNotEmpty()) putExtra(AlarmClock.EXTRA_DAYS, ArrayList(days))
                     },
             )
-            "event" -> start(
+            "event" -> startInCalendar(
                 Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
                     .putExtra(CalendarContract.Events.TITLE, call.argument<String>("title"))
                     .putExtra(CalendarContract.Events.EVENT_LOCATION, call.argument<String>("place"))
@@ -154,6 +154,17 @@ class PhoneBridge(private val activity: Activity, messenger: BinaryMessenger) :
             }
         }
         start(Intent(Intent.ACTION_DIAL, number).setPackage(telecom.defaultDialerPackage))
+    }
+
+    /** Outlook gibi uygulamalar da takvim açabildiği için "hangisiyle" penceresi çıkmasın. */
+    private fun startInCalendar(intent: Intent) {
+        val calendar = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
+            .resolveActivity(activity.packageManager)?.packageName
+        try {
+            start(Intent(intent).setPackage(calendar))
+        } catch (e: ActivityNotFoundException) {
+            start(intent) // Seçilmiş bir takvim yok; Android sorar.
+        }
     }
 
     private val keyguard get() = activity.getSystemService(KeyguardManager::class.java)

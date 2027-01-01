@@ -85,6 +85,47 @@ List<T> bestMatches<T>(
   return found;
 }
 
+/// Metni [query] ile en çok uyuşanlar. Ekler farklı olabilir: "su içmeyi" ile
+/// "su iç", "ekmeği" ile "ekmek al" uyuşur.
+List<T> similarTexts<T>(
+  String query,
+  Iterable<T> items,
+  String Function(T) textOf,
+) {
+  final words = fold(query)
+      .split(' ')
+      .where((w) => w.isNotEmpty && !w.startsWith('hatirlat'))
+      .toList();
+  if (words.isEmpty) return [];
+  final wanted = words.join(' ');
+  final exact = [
+    for (final item in items)
+      if (' ${fold(textOf(item))}'.contains(' $wanted')) item,
+  ];
+  if (exact.isNotEmpty) return exact;
+
+  // Kısa sözler ("su", "süt") karışmasın diye en az üç harf ortak olmalı.
+  bool sameStem(String a, String b) =>
+      a == b ||
+      (a.length > 2 &&
+          b.length > 2 &&
+          a.startsWith(b.substring(0, 3)) &&
+          (a.length < 5 || b.length < 5 || a.startsWith(b.substring(0, 4))));
+
+  // Sözün en az yarısı uyuşmalı.
+  var best = (words.length + 1) ~/ 2;
+  final found = <T>[];
+  for (final item in items) {
+    final parts = fold(textOf(item)).split(' ');
+    final score = words.where((w) => parts.any((p) => sameStem(w, p))).length;
+    if (score < best) continue;
+    if (score > best) found.clear();
+    best = score;
+    found.add(item);
+  }
+  return found;
+}
+
 /// Onay sorusuna verilen cevap: evet, hayır veya anlaşılmadı (null).
 bool? parseConsent(String text) {
   const no = {

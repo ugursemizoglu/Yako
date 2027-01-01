@@ -147,7 +147,7 @@ Testler için: `flutter test`
 - [x] Canlı karakter
 - [x] "Hey Yako" ile uyanma
 - [x] Yan tuşla ve bildirimden açılma
-- [ ] Telefon işlerinin tamamlanması *(takvim ve SMS henüz telefonda denenmedi)*
+- [x] Telefon işlerinin tamamlanması
 - [x] Sesli ve tekrarlayan hatırlatma
 - [ ] Notlar, alışveriş ve iş listesi
 - [ ] Hafıza: hatırlasın, "bunu unut" deyince silsin

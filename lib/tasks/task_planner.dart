@@ -318,11 +318,11 @@ class TaskPlanner {
   }
 
   Future<TaskPlan> _forget(_Args args) async {
-    final wanted = fold(args.text('metin'));
-    final found = [
-      for (final r in await phone.reminders())
-        if (wanted.isNotEmpty && fold(r.text).contains(wanted)) r,
-    ];
+    final found = similarTexts(
+      args.text('metin'),
+      await phone.reminders(),
+      (r) => r.text,
+    );
     if (found.isEmpty) {
       throw const TaskException('Böyle bir hatırlatma bulamadım.');
     }

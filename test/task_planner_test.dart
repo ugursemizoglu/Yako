@@ -95,6 +95,25 @@ void main() {
     expect(run('hatirlatma_sil', {'metin': 'süt'}), failsWith('bulamadım'));
   });
 
+  test('silinecek hatırlatma ekleri farklı söylense de bulunur', () {
+    const texts = ['Su iç', 'Ekmek al', 'Süt al', 'Annemi ara', 'İlaç iç'];
+    for (final (said, found) in [
+      ('su içmeyi', ['Su iç']),
+      ('su içme hatırlatmasını', ['Su iç']),
+      ('ekmeği', ['Ekmek al']),
+      ('ekmek almayı', ['Ekmek al']),
+      ('sütü', ['Süt al']),
+      ('annemi aramayı', ['Annemi ara']),
+      ('ilacı', ['İlaç iç']),
+      ('al', ['Ekmek al', 'Süt al']),
+      ('hatırlatmayı', <String>[]),
+      ('dişçi', <String>[]),
+      ('', <String>[]),
+    ]) {
+      expect(similarTexts(said, texts, (t) => t), found, reason: said);
+    }
+  });
+
   test('takvim: bitiş verilmezse bir saat', () async {
     await run('takvime_ekle', {
       'baslik': 'Dişçi',
